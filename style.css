@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg-dark: rgba(15, 23, 42, 0.94);
   --bg-panel: rgba(30, 41, 59, 0.78);
   --bg-card: rgba(15, 23, 42, 0.65);
@@ -16,12 +17,16 @@
   --solar-term: #34d399;
   --radius-widget: 18px;
   --ui-font-scale: 1;
+  --scrollbar-thumb: rgba(148, 163, 184, 0.55);
+  --scrollbar-track: transparent;
 }
 
 * {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
 html {
@@ -1588,27 +1593,78 @@ input[type="range"] {
   cursor: zoom-in;
 }
 
-/* 備忘錄圖片放大檢視燈箱 (Lightbox) */
-.memo-lightbox {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
+/* 原生 <dialog> Top-Layer 彈窗基礎樣式與動畫 */
+dialog.cal-dialog {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  max-width: 96vw;
+  max-height: 92dvh;
+  overflow: auto;
+  margin: auto;
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.22s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
 }
 
-.memo-lightbox-backdrop {
-  position: absolute;
-  inset: 0;
-  background: rgba(9, 13, 22, 0.86);
+@media (prefers-reduced-motion: no-preference) {
+  dialog.cal-dialog {
+    transform: scale(0.96);
+  }
+}
+
+dialog.cal-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.cal-dialog::backdrop {
+  background-color: rgba(2, 6, 23, 0);
+  overflow: hidden;
+  overscroll-behavior: contain;
+  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-duration: 0.22s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+dialog.cal-dialog[open]:where(:not([data-closing])) {
+  opacity: 1;
+  @starting-style {
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    transform: scale(1);
+    @starting-style {
+      transform: scale(0.96);
+    }
+  }
+  &::backdrop {
+    background-color: rgba(2, 6, 23, 0.75);
+    backdrop-filter: blur(6px);
+    @starting-style {
+      background-color: rgba(2, 6, 23, 0);
+    }
+  }
+}
+
+dialog.cal-dialog.memo-lightbox-dialog[open]:where(:not([data-closing]))::backdrop {
+  background-color: rgba(9, 13, 22, 0.86);
   backdrop-filter: blur(8px);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  dialog.cal-dialog,
+  dialog.cal-dialog::backdrop {
+    transition-duration: 0.1s;
+  }
+}
+
+/* 備忘錄圖片放大檢視燈箱 (Lightbox) */
 .memo-lightbox-content {
   position: relative;
-  z-index: 1;
   max-width: 92vw;
   max-height: 90vh;
   display: flex;
@@ -1617,8 +1673,8 @@ input[type="range"] {
 }
 
 .memo-lightbox-content img {
-  max-width: 92vw;
-  max-height: 88vh;
+  max-width: 90vw;
+  max-height: 86vh;
   object-fit: contain;
   border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, 0.22);
@@ -1627,8 +1683,8 @@ input[type="range"] {
 
 .memo-lightbox-close {
   position: absolute;
-  top: -12px;
-  right: -12px;
+  top: 10px;
+  right: 10px;
   width: 32px;
   height: 32px;
   border-radius: 50%;
@@ -1649,20 +1705,25 @@ input[type="range"] {
   transform: scale(1.08);
 }
 
-/* 捲軸美化 */
-::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.3);
-  border-radius: 99px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.55);
+/* 捲軸美化 (不支援標準 scrollbar-color 時的 WebKit 降級方案) */
+@supports not (scrollbar-color: auto) {
+  * {
+    scrollbar-width: auto;
+  }
+  ::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.3);
+    border-radius: 99px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb);
+  }
 }
 
 /* 展開/收合工具列按鈕（電腦版預設隱藏、手機版顯示） */
@@ -2191,29 +2252,9 @@ input[type="range"] {
 }
 
 /* 全域關鍵字搜尋視窗 (Search Modal) */
-.search-modal {
-  position: fixed;
-  inset: 0;
-  z-index: 9500;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding: 6vh 14px 14px;
-}
-.search-modal.hidden {
-  display: none !important;
-}
-.search-modal-backdrop {
-  position: absolute;
-  inset: 0;
-  background: rgba(2, 6, 23, 0.75);
-  backdrop-filter: blur(6px);
-}
 .search-modal-panel {
   position: relative;
-  z-index: 1;
-  width: 100%;
-  max-width: 640px;
+  width: min(92vw, 640px);
   max-height: 82vh;
   display: flex;
   flex-direction: column;
@@ -2350,6 +2391,7 @@ input[type="range"] {
 
 /* ==================== 個人雲端設定彈窗 ==================== */
 .cloud-config-panel {
+  width: min(92vw, 560px);
   max-width: 560px;
 }
 .cloud-config-title {

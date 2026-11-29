@@ -511,21 +511,101 @@ function ensureDayRecord(dateStr) {
   return state.data.days[dateStr];
 }
 
+let supportsDisplayTransition;
+function canTransitionDisplay() {
+  if (supportsDisplayTransition !== undefined) return supportsDisplayTransition;
+  if (!window.CSS?.supports?.('transition-behavior', 'allow-discrete') || !document.body) {
+    return false;
+  }
+  const probe = document.createElement('div');
+  probe.style.cssText = 'transition: display 1s allow-discrete !important; display: block;';
+  document.body.appendChild(probe);
+  getComputedStyle(probe).display;
+  probe.style.display = 'none';
+  supportsDisplayTransition = getComputedStyle(probe).display === 'block';
+  probe.remove();
+  return supportsDisplayTransition;
+}
+
+function supportsTopLayerExit() {
+  return window.CSS?.supports?.('overlay', 'auto') && canTransitionDisplay();
+}
+
+function openDialog(dialog) {
+  if (!dialog) return;
+  dialog.removeAttribute('data-closing');
+  if (!dialog.open) {
+    dialog.showModal();
+  }
+}
+
+async function closeDialog(dialog) {
+  if (!dialog || !dialog.open) return;
+  if (!supportsTopLayerExit()) {
+    dialog.setAttribute('data-closing', '');
+    const animations = dialog.getAnimations({ subtree: true });
+    if (animations.length > 0) {
+      await Promise.race([
+        Promise.allSettled(animations.map((a) => a.finished)),
+        new Promise((r) => setTimeout(r, 400)),
+      ]);
+    }
+    if (!dialog.hasAttribute('data-closing')) return;
+    dialog.removeAttribute('data-closing');
+  }
+  dialog.close();
+}
+
+function initCalDialogs() {
+  const dialogs = document.querySelectorAll('dialog.cal-dialog');
+  const needsClosedByFallback = !('closedBy' in HTMLDialogElement.prototype);
+  const isOutsideDialog = (e, dialog) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+
+  dialogs.forEach((dialog) => {
+    dialog.addEventListener('cancel', (event) => {
+      if (!supportsTopLayerExit()) {
+        event.preventDefault();
+        closeDialog(dialog);
+      }
+    });
+
+    if (needsClosedByFallback && dialog.getAttribute('closedby') === 'any') {
+      let pressedOutside = false;
+      dialog.addEventListener('pointerdown', (e) => {
+        pressedOutside = isOutsideDialog(e, dialog);
+      });
+      dialog.addEventListener('pointerup', (e) => {
+        if (pressedOutside && isOutsideDialog(e, dialog)) {
+          closeDialog(dialog);
+        }
+        pressedOutside = false;
+      });
+    }
+  });
+
+  const lb = document.getElementById('memo-img-lightbox');
+  lb?.addEventListener('close', () => {
+    const lbImg = document.getElementById('memo-lightbox-img');
+    if (lbImg) lbImg.src = '';
+  });
+}
+
 function openMemoLightbox(imgSrc) {
   if (!imgSrc) return;
   const lb = document.getElementById('memo-img-lightbox');
   const lbImg = document.getElementById('memo-lightbox-img');
   if (lb && lbImg) {
     lbImg.src = imgSrc;
-    lb.classList.remove('hidden');
+    openDialog(lb);
   }
 }
 
 function closeMemoLightbox() {
   const lb = document.getElementById('memo-img-lightbox');
-  const lbImg = document.getElementById('memo-lightbox-img');
-  if (lb) lb.classList.add('hidden');
-  if (lbImg) lbImg.src = '';
+  if (lb) closeDialog(lb);
 }
 
 function compressImageBlobToDataUrl(blob, maxDim = 1600) {
@@ -1311,7 +1391,7 @@ function populateYearSelector(centerYear) {
   const minYear = Math.min(2020, centerYear - 10);
   const maxYear = Math.max(2038, centerYear + 10);
 
-  yearSelect.innerHTML = '';
+  yearSelect.replaceChildren();
   for (let y = minYear; y <= maxYear; y++) {
     const opt = document.createElement('option');
     opt.value = String(y);
@@ -1396,7 +1476,7 @@ function renderMonthView() {
 
   // 2. 渲染每一週列：[左側週選單按鈕] + [7個日期格]
   const bodyEl = document.getElementById('month-grid-body');
-  bodyEl.innerHTML = '';
+  bodyEl.replaceChildren();
 
   const now = new Date();
   const todayStr = formatDateStr(now.getFullYear(), now.getMonth() + 1, now.getDate());
@@ -1532,7 +1612,7 @@ function renderWeekView() {
   weekMemoInput.dataset.weekKey = weekKey;
 
   const container = document.getElementById('week-days-container');
-  container.innerHTML = '';
+  container.replaceChildren();
 
   weekDays.forEach((dObj) => {
     const meta = getDayMeta(dObj);
@@ -1672,7 +1752,7 @@ function renderDayView() {
     `${meta.year}年 ${meta.month}月 ${meta.day}日 (${meta.weekdayName})`;
 
   const badgesEl = document.getElementById('day-holiday-badges');
-  badgesEl.innerHTML = '';
+  badgesEl.replaceChildren();
   if (meta.lunarLabel) {
     badgesEl.innerHTML += `<span class="lunar-badge">🌙 ${escapeHtml(meta.lunarLabel)}</span>`;
   }
@@ -1705,7 +1785,7 @@ function renderDayView() {
   state.currentWeekIndex = foundWeekIdx;
 
   const quickBar = document.getElementById('day-quick-weekbar');
-  quickBar.innerHTML = '';
+  quickBar.replaceChildren();
   if (weeks[foundWeekIdx]) {
     weeks[foundWeekIdx].forEach(d => {
       const dm = getDayMeta(d);
@@ -1721,7 +1801,7 @@ function renderDayView() {
   // 1. 渲染當日行程 (Schedules)
   document.getElementById('schedule-count').textContent = String(dayRec.schedules.length);
   const schedList = document.getElementById('day-schedule-list');
-  schedList.innerHTML = '';
+  schedList.replaceChildren();
   if (dayRec.schedules.length === 0) {
     schedList.innerHTML = `<li class="empty-hint">今日尚無排定行程，可於上方輸入開始與結束時間、內容後新增。</li>`;
   } else {
@@ -1763,7 +1843,7 @@ function renderDayView() {
   const todayStr = formatDateStr(nowDt.getFullYear(), nowDt.getMonth() + 1, nowDt.getDate());
   const overdueBanner = document.getElementById('overdue-todo-banner');
   if (overdueBanner) {
-    overdueBanner.innerHTML = '';
+    overdueBanner.replaceChildren();
     overdueBanner.classList.add('hidden');
     if (meta.dateStr === todayStr) {
       const overdueEntries = [];
@@ -1811,7 +1891,7 @@ function renderDayView() {
   const doneCount = dayRec.todos.filter(t => t.done).length;
   document.getElementById('todo-count').textContent = `${doneCount}/${dayRec.todos.length}`;
   const todoList = document.getElementById('day-todo-list');
-  todoList.innerHTML = '';
+  todoList.replaceChildren();
   if (dayRec.todos.length === 0) {
     todoList.innerHTML = `<li class="empty-hint">今日尚無待辦事項。</li>`;
   } else {
@@ -1897,7 +1977,7 @@ function renderDayView() {
 
   const memoImgsGrid = document.getElementById('day-memo-images');
   if (memoImgsGrid) {
-    memoImgsGrid.innerHTML = '';
+    memoImgsGrid.replaceChildren();
     memoImgsGrid.classList.toggle('hidden', memoImgs.length === 0);
     memoImgs.forEach((imgObj) => {
       const card = document.createElement('div');
@@ -2627,12 +2707,9 @@ async function initApp() {
     });
   }
 
-  // 備忘錄圖片放大檢視燈箱 (Lightbox) 關閉控制
+  // 備忘錄圖片放大檢視燈箱 (Lightbox) 與原生 <dialog> 初始化
+  initCalDialogs();
   document.getElementById('btn-close-lightbox')?.addEventListener('click', closeMemoLightbox);
-  document.querySelector('#memo-img-lightbox .memo-lightbox-backdrop')?.addEventListener('click', closeMemoLightbox);
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeMemoLightbox();
-  });
 
   // 字級縮放控制 (A- / A+，自動記憶並針對網頁/PWA版最佳化預設大小)
   const isElectronEnv = Boolean(window.desktopWidget?.isElectron);
@@ -2925,12 +3002,12 @@ async function initApp() {
         : '目前狀態：純本機離線模式（未連結雲端）';
       cloudConfigStatus.style.color = currentUrl ? 'var(--accent-emerald)' : 'var(--text-secondary)';
     }
-    cloudConfigModal.classList.remove('hidden');
+    openDialog(cloudConfigModal);
     cloudUrlInput?.focus();
   }
 
   function closeCloudConfigModal() {
-    cloudConfigModal?.classList.add('hidden');
+    closeDialog(cloudConfigModal);
   }
 
   document.getElementById('btn-cloud-sync')?.addEventListener('click', () => {
@@ -2943,7 +3020,6 @@ async function initApp() {
 
   document.getElementById('btn-cloud-config')?.addEventListener('click', openCloudConfigModal);
   document.getElementById('btn-close-cloud-config')?.addEventListener('click', closeCloudConfigModal);
-  document.getElementById('cloud-config-backdrop')?.addEventListener('click', closeCloudConfigModal);
 
   document.getElementById('btn-save-cloud-url')?.addEventListener('click', async () => {
     const raw = (cloudUrlInput?.value || '').trim();
@@ -3284,7 +3360,7 @@ async function initApp() {
       return;
     }
 
-    searchResultsEl.innerHTML = '';
+    searchResultsEl.replaceChildren();
     limited.forEach((item) => {
       const row = document.createElement('div');
       row.className = 'search-result-item';
@@ -3314,18 +3390,17 @@ async function initApp() {
 
   function openSearchModal() {
     if (!searchModal) return;
-    searchModal.classList.remove('hidden');
+    openDialog(searchModal);
     renderSearchResults();
     setTimeout(() => searchInput?.focus(), 30);
   }
 
   function closeSearchModal() {
-    searchModal?.classList.add('hidden');
+    closeDialog(searchModal);
   }
 
   document.getElementById('btn-open-search')?.addEventListener('click', openSearchModal);
   document.getElementById('btn-close-search')?.addEventListener('click', closeSearchModal);
-  document.querySelector('#search-modal .search-modal-backdrop')?.addEventListener('click', closeSearchModal);
   searchInput?.addEventListener('input', renderSearchResults);
 
   document.querySelectorAll('.search-filter-pill').forEach((btn) => {
@@ -3340,10 +3415,8 @@ async function initApp() {
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
-      if (searchModal?.classList.contains('hidden')) openSearchModal();
+      if (!searchModal?.open) openSearchModal();
       else closeSearchModal();
-    } else if (e.key === 'Escape' && searchModal && !searchModal.classList.contains('hidden')) {
-      closeSearchModal();
     }
   });
 

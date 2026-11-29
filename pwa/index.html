@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <base href="/ai-art-calendar/" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <meta name="color-scheme" content="dark" />
   <meta name="theme-color" content="#0f172a" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -262,23 +264,21 @@
       </footer>
     </main>
 
-    <div id="memo-img-lightbox" class="memo-lightbox hidden">
-      <div class="memo-lightbox-backdrop"></div>
+    <dialog id="memo-img-lightbox" class="cal-dialog memo-lightbox-dialog" closedby="any" aria-label="備忘錄圖片預覽">
       <div class="memo-lightbox-content">
         <img id="memo-lightbox-img" src="" alt="備忘錄圖片預覽" />
-        <button id="btn-close-lightbox" type="button" class="memo-lightbox-close" title="關閉預覽 (Esc)">✕</button>
+        <button id="btn-close-lightbox" type="button" class="memo-lightbox-close" title="關閉預覽 (Esc)" aria-label="關閉預覽">✕</button>
       </div>
-    </div>
+    </dialog>
 
-    <div id="search-modal" class="search-modal hidden">
-      <div class="search-modal-backdrop"></div>
+    <dialog id="search-modal" class="cal-dialog search-modal-dialog" closedby="any" aria-label="全域關鍵字搜尋">
       <div class="search-modal-panel">
         <div class="search-modal-header">
           <div class="search-input-wrap">
             <span class="search-icon">🔍</span>
             <input id="search-keyword-input" type="text" class="search-keyword-input" placeholder="輸入關鍵字搜尋跨年份行程、待辦事項、隨筆備忘或本週重點..." autocomplete="off" />
           </div>
-          <button id="btn-close-search" type="button" class="icon-btn" title="關閉搜尋 (Esc)">✕</button>
+          <button id="btn-close-search" type="button" class="icon-btn" title="關閉搜尋 (Esc)" aria-label="關閉搜尋">✕</button>
         </div>
         <div class="search-filter-bar">
           <button type="button" class="search-filter-pill active" data-filter="all">全部</button>
@@ -289,15 +289,14 @@
         </div>
         <div id="search-results-list" class="search-results-list"></div>
       </div>
-    </div>
+    </dialog>
 
     <!-- 個人雲端試算表 (AI-Art-Calendar-DB) 設定視窗 -->
-    <div id="cloud-config-modal" class="search-modal hidden">
-      <div class="search-modal-backdrop" id="cloud-config-backdrop"></div>
+    <dialog id="cloud-config-modal" class="cal-dialog cloud-config-dialog" closedby="any" aria-labelledby="cloud-config-title">
       <div class="search-modal-panel cloud-config-panel">
         <div class="search-modal-header">
-          <div class="cloud-config-title">☁️ 個人雲端資料庫設定 (AI-Art-Calendar-DB)</div>
-          <button id="btn-close-cloud-config" type="button" class="icon-btn" title="關閉設定 (Esc)">✕</button>
+          <div id="cloud-config-title" class="cloud-config-title">☁️ 個人雲端資料庫設定 (AI-Art-Calendar-DB)</div>
+          <button id="btn-close-cloud-config" type="button" class="icon-btn" title="關閉設定 (Esc)" aria-label="關閉設定">✕</button>
         </div>
         <div class="cloud-config-body">
           <p class="cloud-config-desc">
@@ -311,7 +310,7 @@
           </div>
         </div>
       </div>
-    </div>
+    </dialog>
   </div>
 
   <script src="app.js" type="module"></script>
