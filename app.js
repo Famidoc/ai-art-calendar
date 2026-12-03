@@ -433,6 +433,7 @@ const state = {
   currentDateStr: formatDateStr(INIT_YEAR, INIT_MONTH, nowInit.getDate()),
   selectedColor: 'sky',
   editingScheduleId: null,  // 正在編輯中的行程 ID (null 代表新增模式)
+  editingTodoId: null,      // 正在編輯中的待辦事項 ID (null 代表新增模式)
   folderImages: {},         // 從 /api/images 掃描到的 { "2027-01": "/images/2027-01.png", ... }
   data: {
     settings: {
@@ -836,6 +837,46 @@ function cancelEditSchedule(skipRender = false) {
     repeatSelect.value = 'none';
     repeatSelect.classList.remove('hidden');
   }
+  if (!skipRender && state.currentView === 'day') {
+    renderDayView();
+  }
+}
+
+function startEditTodo(item) {
+  if (!item) return;
+  state.editingTodoId = item.id;
+  const textInput = document.getElementById('todo-text-input');
+  const submitBtn = document.getElementById('btn-submit-todo');
+  const cancelBtn = document.getElementById('btn-cancel-edit-todo');
+
+  if (textInput) {
+    textInput.value = item.text || '';
+    textInput.placeholder = '修改待辦事項內容，按 Enter 儲存...';
+  }
+  if (submitBtn) submitBtn.textContent = '✓ 儲存';
+  if (cancelBtn) cancelBtn.classList.remove('hidden');
+
+  renderDayView();
+  if (textInput) {
+    textInput.focus();
+    const len = textInput.value.length;
+    textInput.setSelectionRange(len, len);
+  }
+}
+
+function cancelEditTodo(skipRender = false) {
+  state.editingTodoId = null;
+  const textInput = document.getElementById('todo-text-input');
+  const submitBtn = document.getElementById('btn-submit-todo');
+  const cancelBtn = document.getElementById('btn-cancel-edit-todo');
+
+  if (textInput) {
+    textInput.value = '';
+    textInput.placeholder = '新增今日待辦事項，按 Enter 新增...';
+  }
+  if (submitBtn) submitBtn.textContent = '＋ 新增';
+  if (cancelBtn) cancelBtn.classList.add('hidden');
+
   if (!skipRender && state.currentView === 'day') {
     renderDayView();
   }
@@ -1993,7 +2034,8 @@ function renderDayView() {
   } else {
     dayRec.todos.forEach((item) => {
       const li = document.createElement('li');
-      li.className = `list-item todo-sortable-item ${item.done ? 'done' : ''}`;
+      const isEditing = state.editingTodoId === item.id;
+      li.className = `list-item todo-sortable-item ${item.done ? 'done' : ''} ${isEditing ? 'is-editing' : ''}`;
       li.draggable = true;
       li.dataset.todoId = item.id;
       const deferLabel = meta.dateStr < todayStr ? '↪ 移至今日' : '↪ 順延明日';
@@ -2003,14 +2045,13 @@ function renderDayView() {
       li.innerHTML = `
         <div class="list-item-left">
           <span class="todo-drag-handle" title="按住上下拖曳可調整順序">⠿</span>
-          <label class="list-item-left" style="cursor:pointer;">
-            <input type="checkbox" class="todo-checkbox" ${item.done ? 'checked' : ''} />
-            <span class="item-text">${escapeHtml(item.text)}</span>
-          </label>
+          <input type="checkbox" class="todo-checkbox" aria-label="切換待辦完成狀態" ${item.done ? 'checked' : ''} />
+          <span class="item-text todo-editable" title="雙擊文字或點擊右側 ✎ 可編輯此待辦">${escapeHtml(item.text)}</span>
         </div>
         <div class="item-actions">
           ${deferBtnHtml}
-          <button type="button" class="delete-item-btn" title="刪除此待辦">✕</button>
+          <button type="button" class="edit-item-btn" title="編輯此待辦事項" aria-label="編輯此待辦事項">✎</button>
+          <button type="button" class="delete-item-btn" title="刪除此待辦" aria-label="刪除此待辦">✕</button>
         </div>
       `;
       li.addEventListener('dragstart', (e) => {
@@ -2028,7 +2069,16 @@ function renderDayView() {
         triggerAutoSave(state.currentDateStr);
         renderDayView();
       });
+      li.querySelector('.todo-editable').addEventListener('dblclick', () => {
+        startEditTodo(item);
+      });
+      li.querySelector('.edit-item-btn').addEventListener('click', () => {
+        startEditTodo(item);
+      });
       li.querySelector('.defer-item-btn')?.addEventListener('click', () => {
+        if (state.editingTodoId === item.id) {
+          cancelEditTodo(true);
+        }
         let targetDateStr = todayStr;
         if (meta.dateStr >= todayStr) {
           const nextD = parseDateStr(meta.dateStr);
@@ -2050,6 +2100,9 @@ function renderDayView() {
         setSaveStatus(`↪ 已順延至 ${targetDateStr}`);
       });
       li.querySelector('.delete-item-btn').addEventListener('click', () => {
+        if (state.editingTodoId === item.id) {
+          cancelEditTodo(true);
+        }
         dayRec.todos = dayRec.todos.filter(t => t.id !== item.id);
         triggerAutoSave(state.currentDateStr);
         renderDayView();
@@ -2131,6 +2184,10 @@ function syncTodoOrderFromDOM(dayRec, todoList) {
 // 視圖切換控制 (Month <-> Week <-> Day)
 // ============================================================================
 function switchViewMode(mode) {
+  if (mode !== 'day') {
+    if (state.editingScheduleId) cancelEditSchedule(true);
+    if (state.editingTodoId) cancelEditTodo(true);
+  }
   state.currentView = mode;
   const container = document.getElementById('widget-container');
   container.classList.remove('view-month', 'view-week', 'view-day');
@@ -2160,8 +2217,9 @@ function openWeekView(year, month, weekIndex) {
 }
 
 function openDayView(dateStr) {
-  if (state.currentDateStr !== dateStr && state.editingScheduleId) {
-    cancelEditSchedule(true);
+  if (state.currentDateStr !== dateStr) {
+    if (state.editingScheduleId) cancelEditSchedule(true);
+    if (state.editingTodoId) cancelEditTodo(true);
   }
   state.currentDateStr = dateStr;
   const d = parseDateStr(dateStr);
@@ -2664,7 +2722,7 @@ async function initApp() {
     cancelEditSchedule();
   });
 
-  // 新增待辦事項
+  // 新增或更新待辦事項
   document.getElementById('form-add-todo').addEventListener('submit', (e) => {
     e.preventDefault();
     const textInput = document.getElementById('todo-text-input');
@@ -2672,6 +2730,24 @@ async function initApp() {
     if (!textVal) return;
 
     const dayRec = ensureDayRecord(state.currentDateStr);
+    if (state.editingTodoId) {
+      const target = dayRec.todos.find(t => t.id === state.editingTodoId);
+      if (target) {
+        target.text = textVal;
+      } else {
+        dayRec.todos.push({
+          id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+          text: textVal,
+          done: false
+        });
+      }
+      cancelEditTodo(true);
+      triggerAutoSave(state.currentDateStr);
+      renderDayView();
+      setSaveStatus('✓ 已更新待辦事項');
+      return;
+    }
+
     dayRec.todos.push({
       id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       text: textVal,
@@ -2680,6 +2756,18 @@ async function initApp() {
     textInput.value = '';
     triggerAutoSave(state.currentDateStr);
     renderDayView();
+  });
+
+  document.getElementById('btn-cancel-edit-todo')?.addEventListener('click', () => {
+    cancelEditTodo();
+  });
+
+  document.getElementById('todo-text-input')?.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Escape' && state.editingTodoId) {
+      e.preventDefault();
+      cancelEditTodo();
+    }
   });
 
   // 待辦事項清單拖曳排序 (Drag & Drop Sorting)

@@ -1378,6 +1378,24 @@ input[type="range"] {
   background: #f1f5f9;
 }
 
+.todo-sortable-item.is-editing,
+.todo-sortable-item.is-editing:hover {
+  border-color: #0284c7;
+  box-shadow: 0 0 0 1px rgba(2, 132, 199, 0.35);
+  background: #e0f2fe;
+}
+
+.item-text.todo-editable {
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.item-text.todo-editable:hover {
+  color: #0284c7;
+}
+
 .todo-sortable-item.is-dragging {
   opacity: 0.55;
   border: 1px dashed #0284c7;
