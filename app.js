@@ -1811,17 +1811,27 @@ function renderWeekView() {
         body.appendChild(tLabel);
 
         dayRec.todos.forEach(t => {
-          const item = document.createElement('label');
+          const item = document.createElement('div');
           item.className = `week-todo-item ${t.done ? 'done' : ''}`;
-          item.innerHTML = `
-            <input type="checkbox" ${t.done ? 'checked' : ''} />
-            <span>${escapeHtml(t.text)}</span>
-          `;
-          item.querySelector('input').addEventListener('change', (e) => {
+          const checkbox = document.createElement('input');
+          checkbox.type = 'checkbox';
+          checkbox.checked = Boolean(t.done);
+          checkbox.setAttribute('aria-label', '切換待辦完成狀態');
+          const textSpan = document.createElement('span');
+          appendLinkifiedText(textSpan, t.text);
+          checkbox.addEventListener('change', (e) => {
             t.done = e.target.checked;
             triggerAutoSave();
             renderWeekView();
           });
+          textSpan.addEventListener('click', (e) => {
+            if (e.target instanceof Element && e.target.closest('a.inline-url-link')) return;
+            t.done = !checkbox.checked;
+            triggerAutoSave();
+            renderWeekView();
+          });
+          item.appendChild(checkbox);
+          item.appendChild(textSpan);
           body.appendChild(item);
         });
       }
@@ -1836,7 +1846,7 @@ function renderWeekView() {
         memoDiv.className = 'week-memo-preview';
         if (hasMemoText) {
           const txtEl = document.createElement('div');
-          txtEl.textContent = dayRec.memo.trim();
+          appendLinkifiedText(txtEl, dayRec.memo.trim());
           memoDiv.appendChild(txtEl);
         }
         if (hasMemoImgs) {
@@ -2046,7 +2056,7 @@ function renderDayView() {
         <div class="list-item-left">
           <span class="todo-drag-handle" title="按住上下拖曳可調整順序">⠿</span>
           <input type="checkbox" class="todo-checkbox" aria-label="切換待辦完成狀態" ${item.done ? 'checked' : ''} />
-          <span class="item-text todo-editable" title="雙擊文字或點擊右側 ✎ 可編輯此待辦">${escapeHtml(item.text)}</span>
+          <span class="item-text todo-editable" title="雙擊文字或點擊右側 ✎ 可編輯此待辦"></span>
         </div>
         <div class="item-actions">
           ${deferBtnHtml}
@@ -2054,7 +2064,13 @@ function renderDayView() {
           <button type="button" class="delete-item-btn" title="刪除此待辦" aria-label="刪除此待辦">✕</button>
         </div>
       `;
+      const todoTextSpan = li.querySelector('.todo-editable');
+      appendLinkifiedText(todoTextSpan, item.text);
       li.addEventListener('dragstart', (e) => {
+        if (e.target instanceof Element && e.target.closest('a.inline-url-link')) {
+          e.preventDefault();
+          return;
+        }
         e.stopPropagation();
         e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/plain', item.id);
@@ -2069,7 +2085,8 @@ function renderDayView() {
         triggerAutoSave(state.currentDateStr);
         renderDayView();
       });
-      li.querySelector('.todo-editable').addEventListener('dblclick', () => {
+      todoTextSpan.addEventListener('dblclick', (e) => {
+        if (e.target instanceof Element && e.target.closest('a.inline-url-link')) return;
         startEditTodo(item);
       });
       li.querySelector('.edit-item-btn').addEventListener('click', () => {
@@ -2115,6 +2132,7 @@ function renderDayView() {
   const memoEl = document.getElementById('day-memo-textarea');
   if (document.activeElement !== memoEl) {
     memoEl.value = dayRec.memo || '';
+    syncMemoDisplayMode(memoEl.value);
   }
 
   const memoImgs = dayRec.memoImages || [];
@@ -2321,6 +2339,152 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+const URL_CANDIDATE_REGEX = /(?:https?:\/\/|www\.)[^\s<>"'`\u3000\u3001-\u3003\u3008-\u3011\u3014-\u301f\uff01-\uff03\uff08\uff09\uff0c\uff0e\uff1a\uff1b\uff1f\uff3b\uff3d\uff5b\uff5d]+/gi;
+const URL_BRACKET_PAIRS = new Map([
+  [')', '('],
+  [']', '['],
+  ['}', '{']
+]);
+
+function trimTrailingUrlPunctuation(candidate) {
+  let clean = candidate;
+  while (clean.length > 0) {
+    const lastChar = clean[clean.length - 1];
+    if ('.,;:!?\'"'.includes(lastChar)) {
+      clean = clean.slice(0, -1);
+      continue;
+    }
+    const opener = URL_BRACKET_PAIRS.get(lastChar);
+    if (opener) {
+      let openCount = 0;
+      let closeCount = 0;
+      for (const ch of clean) {
+        if (ch === opener) openCount += 1;
+        else if (ch === lastChar) closeCount += 1;
+      }
+      if (closeCount > openCount) {
+        clean = clean.slice(0, -1);
+        continue;
+      }
+    }
+    break;
+  }
+  return clean;
+}
+
+function normalizeSafeHttpUrl(rawUrl) {
+  if (!rawUrl) return null;
+  const candidate = /^www\./i.test(rawUrl) ? `https://${rawUrl}` : rawUrl;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (!parsed.hostname) return null;
+    if (/^www\./i.test(rawUrl) && !parsed.hostname.split('.').every(Boolean)) return null;
+    return parsed.toString();
+  } catch (_) {
+    return null;
+  }
+}
+
+function tokenizeTextWithUrls(text) {
+  const source = String(text ?? '');
+  if (!source) return [];
+  const tokens = [];
+  let lastIndex = 0;
+  URL_CANDIDATE_REGEX.lastIndex = 0;
+  let match;
+  while ((match = URL_CANDIDATE_REGEX.exec(source)) !== null) {
+    const start = match.index;
+    if (start > lastIndex) {
+      tokens.push({ type: 'text', value: source.slice(lastIndex, start) });
+    }
+    const rawMatch = match[0];
+    const cleanUrl = trimTrailingUrlPunctuation(rawMatch);
+    const trailing = rawMatch.slice(cleanUrl.length);
+    const safeHref = normalizeSafeHttpUrl(cleanUrl);
+    if (safeHref && cleanUrl) {
+      tokens.push({ type: 'url', value: cleanUrl, href: safeHref });
+      if (trailing) {
+        tokens.push({ type: 'text', value: trailing });
+      }
+    } else {
+      tokens.push({ type: 'text', value: rawMatch });
+    }
+    lastIndex = start + rawMatch.length;
+  }
+  if (lastIndex < source.length) {
+    tokens.push({ type: 'text', value: source.slice(lastIndex) });
+  }
+  return tokens;
+}
+
+function hasUrlInText(text) {
+  return tokenizeTextWithUrls(text).some(t => t.type === 'url');
+}
+
+function appendLinkifiedText(container, text) {
+  if (!container) return;
+  const tokens = tokenizeTextWithUrls(text);
+  const frag = document.createDocumentFragment();
+  for (const token of tokens) {
+    if (token.type === 'url') {
+      const a = document.createElement('a');
+      a.className = 'inline-url-link';
+      a.href = token.href;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.draggable = false;
+      a.textContent = token.value;
+      a.title = `點擊開啟連結：${token.href}`;
+      a.addEventListener('click', (e) => {
+        e.stopPropagation();
+      });
+      a.addEventListener('dblclick', (e) => {
+        e.stopPropagation();
+      });
+      a.addEventListener('dragstart', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      frag.appendChild(a);
+    } else {
+      frag.appendChild(document.createTextNode(token.value));
+    }
+  }
+  container.appendChild(frag);
+}
+
+function syncMemoDisplayMode(memoText) {
+  const memoEl = document.getElementById('day-memo-textarea');
+  const displayEl = document.getElementById('day-memo-display');
+  const editBtn = document.getElementById('btn-edit-memo');
+  if (!memoEl || !displayEl) return;
+
+  const text = String(memoText ?? memoEl.value ?? '');
+  if (document.activeElement !== memoEl && hasUrlInText(text)) {
+    displayEl.replaceChildren();
+    appendLinkifiedText(displayEl, text);
+    memoEl.classList.add('hidden');
+    displayEl.classList.remove('hidden');
+    editBtn?.classList.remove('hidden');
+  } else {
+    displayEl.classList.add('hidden');
+    editBtn?.classList.add('hidden');
+    memoEl.classList.remove('hidden');
+  }
+}
+
+function enterMemoEditMode() {
+  const memoEl = document.getElementById('day-memo-textarea');
+  const displayEl = document.getElementById('day-memo-display');
+  const editBtn = document.getElementById('btn-edit-memo');
+  if (!memoEl) return;
+  displayEl?.classList.add('hidden');
+  editBtn?.classList.add('hidden');
+  memoEl.classList.remove('hidden');
+  memoEl.focus();
 }
 
 // ============================================================================
@@ -2797,10 +2961,42 @@ async function initApp() {
 
   // 備忘錄即時自動存檔與貼上截圖/圖片支援
   const dayMemoTextarea = document.getElementById('day-memo-textarea');
+  const dayMemoDisplay = document.getElementById('day-memo-display');
+  const btnEditMemo = document.getElementById('btn-edit-memo');
+
   dayMemoTextarea.addEventListener('input', (e) => {
     const dayRec = ensureDayRecord(state.currentDateStr);
     dayRec.memo = e.target.value;
     triggerAutoSave(state.currentDateStr);
+  });
+
+  dayMemoTextarea.addEventListener('blur', () => {
+    syncMemoDisplayMode(dayMemoTextarea.value);
+  });
+
+  dayMemoTextarea.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Escape' && hasUrlInText(dayMemoTextarea.value)) {
+      e.preventDefault();
+      dayMemoTextarea.blur();
+    }
+  });
+
+  dayMemoDisplay?.addEventListener('click', (e) => {
+    if (e.target instanceof Element && e.target.closest('a.inline-url-link')) return;
+    if (window.getSelection()?.toString().length > 0) return;
+    enterMemoEditMode();
+  });
+
+  dayMemoDisplay?.addEventListener('keydown', (e) => {
+    if (e.target === dayMemoDisplay && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      enterMemoEditMode();
+    }
+  });
+
+  btnEditMemo?.addEventListener('click', () => {
+    enterMemoEditMode();
   });
 
   // 在日曆視圖中支援直接按 Ctrl+V 貼上截圖或複製的圖片
@@ -2844,7 +3040,7 @@ async function initApp() {
         return;
       } catch (_) {}
     }
-    dayMemoTextarea.focus();
+    enterMemoEditMode();
     setSaveStatus('💡 請直接按 Ctrl+V 貼上剪貼簿截圖');
   });
 

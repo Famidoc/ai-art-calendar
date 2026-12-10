@@ -273,11 +273,22 @@
               </div>
             </div>
             <div id="day-memo-box" class="memo-body-box">
-              <textarea
-                id="day-memo-textarea"
-                class="memo-textarea"
-                placeholder="在此自由填寫當日註記、備忘、單車日記、AI 繪圖靈感或心情隨筆...（可直接按 Ctrl+V 貼上截圖或拖曳圖片至此）"
-              ></textarea>
+              <div class="memo-text-area-wrap">
+                <textarea
+                  id="day-memo-textarea"
+                  class="memo-textarea"
+                  placeholder="在此自由填寫當日註記、備忘、單車日記、AI 繪圖靈感或心情隨筆...（可直接按 Ctrl+V 貼上截圖或拖曳圖片至此）"
+                ></textarea>
+                <div
+                  id="day-memo-display"
+                  class="memo-display hidden"
+                  tabindex="0"
+                  role="textbox"
+                  aria-multiline="true"
+                  aria-label="註記與隨筆備忘（點擊網址可直接開啟，點擊其他處可編輯）"
+                ></div>
+                <button id="btn-edit-memo" type="button" class="memo-edit-float-btn hidden" title="編輯備忘文字">✎ 編輯</button>
+              </div>
               <div id="day-memo-images" class="memo-images-grid hidden"></div>
             </div>
             <input id="file-upload-memo-img" type="file" accept="image/*" multiple class="hidden" />

@@ -1513,6 +1513,14 @@ input[type="range"] {
   box-shadow: inset 0 0 0 1px rgba(2, 132, 199, 0.35);
 }
 
+.memo-text-area-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 72px;
+  display: flex;
+  flex-direction: column;
+}
+
 .memo-textarea {
   flex: 1;
   width: 100%;
@@ -1531,6 +1539,82 @@ input[type="range"] {
 
 .memo-textarea::placeholder {
   color: #94a3b8;
+}
+
+.memo-display {
+  flex: 1;
+  width: 100%;
+  min-height: 72px;
+  padding: 10px 12px 34px 12px;
+  color: #0f172a;
+  font-family: inherit;
+  font-size: 0.84rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+  cursor: text;
+  user-select: text;
+  outline: none;
+}
+
+.memo-edit-float-btn {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  z-index: 2;
+  background: rgba(255, 255, 255, 0.92);
+  color: #334155;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.memo-edit-float-btn:hover {
+  background: #e0f2fe;
+  color: #0369a1;
+  border-color: #7dd3fc;
+}
+
+.inline-url-link {
+  color: #0284c7;
+  text-decoration: underline;
+  text-decoration-color: rgba(2, 132, 199, 0.45);
+  text-underline-offset: 2px;
+  word-break: break-all;
+  cursor: pointer;
+  border-radius: 3px;
+  transition: color 0.15s ease, background 0.15s ease, text-decoration-color 0.15s ease;
+}
+
+.inline-url-link:hover {
+  color: #0369a1;
+  background: rgba(2, 132, 199, 0.08);
+  text-decoration-color: #0369a1;
+}
+
+.inline-url-link:focus-visible {
+  outline: 2px solid #0284c7;
+  outline-offset: 1px;
+}
+
+.list-item.done .inline-url-link,
+.week-todo-item.done .inline-url-link {
+  color: #64748b;
+  text-decoration: line-through underline;
+  text-decoration-color: rgba(100, 116, 139, 0.55);
+}
+
+.list-item.done .inline-url-link:hover,
+.week-todo-item.done .inline-url-link:hover {
+  color: #0284c7;
+  text-decoration-color: #0284c7;
 }
 
 .memo-images-grid {

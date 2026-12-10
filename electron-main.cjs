@@ -51,6 +51,28 @@ async function createWindow() {
 
   mainWindow.loadURL(`http://127.0.0.1:${port}`);
 
+  const openSafeExternal = (targetUrl) => {
+    try {
+      const parsed = new URL(targetUrl);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        shell.openExternal(parsed.toString());
+      }
+    } catch (_) {}
+  };
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    openSafeExternal(url);
+    return { action: 'deny' };
+  });
+
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    const appOrigin = `http://127.0.0.1:${port}`;
+    if (!url.startsWith(appOrigin)) {
+      event.preventDefault();
+      openSafeExternal(url);
+    }
+  });
+
   const persistState = () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     const b = mainWindow.getBounds();
