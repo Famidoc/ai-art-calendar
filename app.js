@@ -1768,13 +1768,17 @@ function renderWeekView() {
     // 頂部標題 (點擊進入該日日曆)
     const header = document.createElement('div');
     header.className = 'week-day-col-header';
+    header.dataset.date = meta.dateStr;
     header.title = '點擊進入當日日曆詳細編輯';
     header.innerHTML = `
       <div class="week-day-title-row">
         <span class="week-day-name">${meta.weekdayName}</span>
         <span class="week-day-date">${meta.month}/${meta.day}</span>
       </div>
-      <div class="week-day-subtag">${escapeHtml(subTag)}</div>
+      <div class="week-day-subtag">
+        <span class="week-day-subtag-text">${escapeHtml(subTag)}</span>
+        <span class="week-day-weather">${escapeHtml(getWeekDayWeatherText(meta.dateStr))}</span>
+      </div>
     `;
     header.addEventListener('click', () => openDayView(meta.dateStr));
     col.appendChild(header);
@@ -1909,6 +1913,7 @@ function renderDayView() {
   if (meta.solarName) {
     badgesEl.innerHTML += `<span class="solar-badge">🌿 ${escapeHtml(meta.solarName)}</span>`;
   }
+  appendDayWeatherBadge(badgesEl, meta.dateStr);
 
   // 更新「自訂休假紅字 / 補班日」切換按鈕狀態
   const toggleHolBtn = document.getElementById('btn-toggle-day-holiday');
@@ -3842,6 +3847,9 @@ async function initApp() {
     }, { passive: true });
   }
 
+  // 啟動當地即時氣象、PM2.5 與未來 7 天預報模組
+  initWeatherWidget();
+
   // 檢查網址是否帶有 ?date=YYYY-MM-DD 與快速寫入參數 (sched / todo / memo / weekMemo)
   const urlParams = new URLSearchParams(window.location.search);
   const jumpDate = urlParams.get('date');
@@ -3879,6 +3887,699 @@ async function initApp() {
     // 啟動後自動與 Google 雲端試算表同步（若有未上傳異動則先推後拉，否則直接拉取雲端最新狀態）
     syncWithCloud({ pushLocal: pendingCloudReplaceDates.size > 0 || pendingCloudMonthArtKeys.size > 0, quiet: false });
   }
+}
+
+// ============================================================================
+// 🌤️ 當地即時氣溫、天候、PM2.5 與未來 7 天預報模組 (Open-Meteo 免費方案)
+// ============================================================================
+const WEATHER_LOC_STORAGE_KEY = 'artCalendarWeatherLocation_v1';
+const WEATHER_CACHE_STORAGE_KEY = 'artCalendarWeatherCache_v1';
+const WEATHER_REFRESH_MS = 20 * 60 * 1000;
+const WEATHER_STALE_MS = 15 * 60 * 1000;
+const DEFAULT_FALLBACK_LOC = {
+  name: '台中市',
+  lat: 24.1477,
+  lon: 120.6736,
+  mode: 'auto',
+  source: 'fallback'
+};
+
+const TW_CITY_ZH_MAP = {
+  'taipei': '台北市',
+  'taipei city': '台北市',
+  'new taipei': '新北市',
+  'new taipei city': '新北市',
+  'keelung': '基隆市',
+  'taoyuan': '桃園市',
+  'taoyuan city': '桃園市',
+  'hsinchu': '新竹市',
+  'hsinchu city': '新竹市',
+  'hsinchu county': '新竹縣',
+  'miaoli': '苗栗縣',
+  'taichung': '台中市',
+  'taichung city': '台中市',
+  'changhua': '彰化縣',
+  'nantou': '南投縣',
+  'yunlin': '雲林縣',
+  'chiayi': '嘉義市',
+  'tainan': '台南市',
+  'tainan city': '台南市',
+  'kaohsiung': '高雄市',
+  'kaohsiung city': '高雄市',
+  'pingtung': '屏東縣',
+  'yilan': '宜蘭縣',
+  'hualien': '花蓮縣',
+  'taitung': '台東縣',
+  'penghu': '澎湖縣',
+  'kinmen': '金門縣',
+  'lienchiang': '連江縣'
+};
+
+const weatherState = {
+  location: { ...DEFAULT_FALLBACK_LOC },
+  current: null,
+  air: null,
+  daily: [],
+  dailyByDate: new Map(),
+  fetchedAt: 0,
+  loading: false,
+  error: ''
+};
+
+function normalizeCityNameToZh(rawName) {
+  const clean = String(rawName || '').trim();
+  if (!clean) return '';
+  const mapped = TW_CITY_ZH_MAP[clean.toLowerCase()];
+  if (mapped) return mapped;
+  return clean.replace(/臺/g, '台');
+}
+
+function getWmoWeatherInfo(code, isDay = 1) {
+  const c = Number(code);
+  const day = Number(isDay) !== 0;
+  if (c === 0) return { icon: day ? '☀️' : '🌙', label: day ? '晴朗' : '晴夜' };
+  if (c === 1) return { icon: day ? '🌤️' : '🌙', label: '大致晴朗' };
+  if (c === 2) return { icon: day ? '⛅' : '☁️', label: '多雲時晴' };
+  if (c === 3) return { icon: '☁️', label: '陰天' };
+  if (c === 45 || c === 48) return { icon: '🌫️', label: '有霧' };
+  if (c === 51 || c === 53 || c === 55) return { icon: '🌦️', label: '毛毛雨' };
+  if (c === 56 || c === 57) return { icon: '🌧️', label: '凍毛雨' };
+  if (c === 61) return { icon: '🌦️', label: '小雨' };
+  if (c === 63) return { icon: '🌧️', label: '中雨' };
+  if (c === 65) return { icon: '🌧️', label: '大雨' };
+  if (c === 66 || c === 67) return { icon: '🌧️', label: '凍雨' };
+  if (c === 71 || c === 73 || c === 75 || c === 77) return { icon: '❄️', label: '降雪' };
+  if (c === 80) return { icon: '🌦️', label: '短暫陣雨' };
+  if (c === 81 || c === 82) return { icon: '🌧️', label: '陣雨' };
+  if (c === 85 || c === 86) return { icon: '🌨️', label: '陣雪' };
+  if (c === 95) return { icon: '⛈️', label: '雷陣雨' };
+  if (c === 96 || c === 99) return { icon: '⛈️', label: '強雷雨' };
+  return { icon: '☁️', label: '多雲' };
+}
+
+function getPm25LevelInfo(pm25) {
+  if (pm25 === null || pm25 === undefined || Number.isNaN(Number(pm25))) {
+    return { cls: 'pm-unknown', label: '尚無數值', advice: '目前未能取得 PM2.5 即時資料。' };
+  }
+  const v = Number(pm25);
+  if (v <= 15.4) {
+    return { cls: 'pm-good', label: '良好', advice: '空氣品質優良，適合戶外運動、散步與單車騎乘。' };
+  }
+  if (v <= 35.4) {
+    return { cls: 'pm-moderate', label: '普通', advice: '空氣品質尚可，一般民眾可正常戶外活動；極敏感族群留意身體狀況。' };
+  }
+  if (v <= 54.4) {
+    return { cls: 'pm-sensitive', label: '對敏感族群不健康', advice: '敏感族群、長者及呼吸道疾病患者建議減少劇烈戶外活動並配戴口罩。' };
+  }
+  if (v <= 150.4) {
+    return { cls: 'pm-unhealthy', label: '不健康', advice: '空氣品質不佳，建議減少外出與戶外運動，必要時配戴口罩並開啟清淨機。' };
+  }
+  if (v <= 250.4) {
+    return { cls: 'pm-very-unhealthy', label: '非常不健康', advice: '應避免戶外活動，緊閉門窗並使用空氣清淨設備。' };
+  }
+  return { cls: 'pm-hazardous', label: '危害', advice: '空氣品質嚴重惡化，請避免所有非必要外出。' };
+}
+
+async function fetchJsonWithTimeout(url, timeoutMs = 6000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function getSavedWeatherLocation() {
+  try {
+    const raw = localStorage.getItem(WEATHER_LOC_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (typeof parsed?.lat === 'number' && typeof parsed?.lon === 'number' && parsed?.name) {
+      return parsed;
+    }
+  } catch (_) {}
+  return null;
+}
+
+function saveWeatherLocation(loc) {
+  try {
+    localStorage.setItem(WEATHER_LOC_STORAGE_KEY, JSON.stringify(loc));
+  } catch (_) {}
+}
+
+function rebuildWeatherDailyMap(dailyList) {
+  const map = new Map();
+  if (Array.isArray(dailyList)) {
+    dailyList.forEach((item) => {
+      if (item?.dateStr) map.set(item.dateStr, item);
+    });
+  }
+  weatherState.dailyByDate = map;
+}
+
+function saveWeatherCache() {
+  try {
+    localStorage.setItem(WEATHER_CACHE_STORAGE_KEY, JSON.stringify({
+      location: weatherState.location,
+      current: weatherState.current,
+      air: weatherState.air,
+      daily: weatherState.daily,
+      fetchedAt: weatherState.fetchedAt
+    }));
+  } catch (_) {}
+}
+
+function loadWeatherCache() {
+  try {
+    const raw = localStorage.getItem(WEATHER_CACHE_STORAGE_KEY);
+    if (!raw) return false;
+    const cached = JSON.parse(raw);
+    if (!cached?.current || !cached?.location) return false;
+    weatherState.location = cached.location;
+    weatherState.current = cached.current;
+    weatherState.air = cached.air || null;
+    weatherState.daily = Array.isArray(cached.daily) ? cached.daily : [];
+    weatherState.fetchedAt = Number(cached.fetchedAt) || 0;
+    rebuildWeatherDailyMap(weatherState.daily);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function getCurrentPositionPromise(timeoutMs = 6000) {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) {
+      reject(new Error('Geolocation unavailable'));
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
+      (err) => reject(err),
+      { enableHighAccuracy: false, timeout: timeoutMs, maximumAge: 10 * 60 * 1000 }
+    );
+  });
+}
+
+async function reverseGeocodeZh(lat, lon) {
+  try {
+    const url = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&localityLanguage=zh-Hant`;
+    const data = await fetchJsonWithTimeout(url, 5000);
+    const city = normalizeCityNameToZh(data?.city || data?.principalSubdivision || '');
+    const locality = normalizeCityNameToZh(data?.locality || '');
+    if (city && locality && !city.includes(locality) && !locality.includes(city)) {
+      return `${city}${locality}`;
+    }
+    return city || locality || '目前位置';
+  } catch (_) {
+    return '目前位置';
+  }
+}
+
+async function detectIpLocation() {
+  try {
+    const g = await fetchJsonWithTimeout('https://get.geojs.io/v1/ip/geo.json', 5000);
+    const lat = Number(g?.latitude);
+    const lon = Number(g?.longitude);
+    if (Number.isFinite(lat) && Number.isFinite(lon)) {
+      const name = normalizeCityNameToZh(g.city || g.region || g.country) || '目前地區';
+      return { name, lat, lon, mode: 'auto', source: 'ip' };
+    }
+  } catch (_) {}
+
+  try {
+    const w = await fetchJsonWithTimeout('https://ipwho.is/', 5000);
+    const lat = Number(w?.latitude);
+    const lon = Number(w?.longitude);
+    if (w?.success !== false && Number.isFinite(lat) && Number.isFinite(lon)) {
+      const name = normalizeCityNameToZh(w.city || w.region || w.country) || '目前地區';
+      return { name, lat, lon, mode: 'auto', source: 'ip' };
+    }
+  } catch (_) {}
+
+  return null;
+}
+
+async function resolveWeatherLocation({ forceAuto = false } = {}) {
+  if (!forceAuto) {
+    const saved = getSavedWeatherLocation();
+    if (saved && saved.mode === 'manual') {
+      return saved;
+    }
+  }
+
+  try {
+    const coords = await getCurrentPositionPromise(6000);
+    const name = await reverseGeocodeZh(coords.lat, coords.lon);
+    const loc = { name, lat: coords.lat, lon: coords.lon, mode: 'auto', source: 'gps' };
+    saveWeatherLocation(loc);
+    return loc;
+  } catch (_) {}
+
+  const ipLoc = await detectIpLocation();
+  if (ipLoc) {
+    saveWeatherLocation(ipLoc);
+    return ipLoc;
+  }
+
+  const prev = getSavedWeatherLocation();
+  if (prev) return prev;
+  return { ...DEFAULT_FALLBACK_LOC };
+}
+
+async function fetchOpenMeteoBundle(lat, lon) {
+  const forecastUrl =
+    `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}` +
+    `&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day` +
+    `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max` +
+    `&timezone=auto&forecast_days=7`;
+  const airUrl =
+    `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}` +
+    `&current=pm2_5,us_aqi&timezone=auto`;
+
+  const [forecastRes, airRes] = await Promise.allSettled([
+    fetchJsonWithTimeout(forecastUrl, 7500),
+    fetchJsonWithTimeout(airUrl, 7500)
+  ]);
+
+  if (forecastRes.status !== 'fulfilled' || !forecastRes.value?.current) {
+    throw new Error('無法取得即時氣象資料');
+  }
+
+  const f = forecastRes.value;
+  const cur = f.current;
+  const d = f.daily || {};
+  const times = Array.isArray(d.time) ? d.time : [];
+  const daily = times.map((dateStr, idx) => ({
+    dateStr,
+    weatherCode: Number(d.weather_code?.[idx] ?? 2),
+    tMax: d.temperature_2m_max?.[idx] !== undefined ? Math.round(Number(d.temperature_2m_max[idx])) : null,
+    tMin: d.temperature_2m_min?.[idx] !== undefined ? Math.round(Number(d.temperature_2m_min[idx])) : null,
+    precipProb: d.precipitation_probability_max?.[idx] !== undefined ? Math.round(Number(d.precipitation_probability_max[idx])) : null
+  }));
+
+  let air = { pm25: null, usAqi: null };
+  if (airRes.status === 'fulfilled' && airRes.value?.current) {
+    const ac = airRes.value.current;
+    air = {
+      pm25: ac.pm2_5 !== null && ac.pm2_5 !== undefined ? Math.round(Number(ac.pm2_5) * 10) / 10 : null,
+      usAqi: ac.us_aqi !== null && ac.us_aqi !== undefined ? Math.round(Number(ac.us_aqi)) : null
+    };
+  }
+
+  return {
+    current: {
+      temp: Math.round(Number(cur.temperature_2m)),
+      apparentTemp: cur.apparent_temperature !== undefined ? Math.round(Number(cur.apparent_temperature)) : null,
+      humidity: cur.relative_humidity_2m !== undefined ? Math.round(Number(cur.relative_humidity_2m)) : null,
+      windSpeed: cur.wind_speed_10m !== undefined ? Math.round(Number(cur.wind_speed_10m)) : null,
+      weatherCode: Number(cur.weather_code ?? 2),
+      isDay: Number(cur.is_day ?? 1)
+    },
+    air,
+    daily
+  };
+}
+
+function getLocationSourceLabel(source) {
+  if (source === 'gps') return 'GPS 定位';
+  if (source === 'ip') return 'IP 定位';
+  if (source === 'manual') return '自訂地點';
+  return '預設地點';
+}
+
+function getWeekDayWeatherText(dateStr) {
+  const rec = weatherState.dailyByDate.get(dateStr);
+  if (!rec) return '';
+  const w = getWmoWeatherInfo(rec.weatherCode, 1);
+  if (rec.tMin !== null && rec.tMax !== null) {
+    return `${w.icon} ${rec.tMin}~${rec.tMax}°`;
+  }
+  return w.icon;
+}
+
+function appendDayWeatherBadge(badgesEl, dateStr) {
+  if (!badgesEl) return;
+  badgesEl.querySelectorAll('.day-weather-badge').forEach((el) => el.remove());
+  const rec = weatherState.dailyByDate.get(dateStr);
+  if (!rec) return;
+
+  const w = getWmoWeatherInfo(rec.weatherCode, 1);
+  const now = new Date();
+  const todayStr = formatDateStr(now.getFullYear(), now.getMonth() + 1, now.getDate());
+  let text = `${w.icon} ${w.label}`;
+  if (dateStr === todayStr && weatherState.current) {
+    text = `${w.icon} 即時 ${weatherState.current.temp}°C (${rec.tMin ?? '--'}~${rec.tMax ?? '--'}°)`;
+  } else if (rec.tMin !== null && rec.tMax !== null) {
+    text = `${w.icon} 預報 ${rec.tMin}~${rec.tMax}°C`;
+  }
+  if (rec.precipProb !== null && rec.precipProb > 0) {
+    text += ` · 💧${rec.precipProb}%`;
+  }
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'day-weather-badge';
+  btn.title = `${weatherState.location?.name || '當地'}氣象預報，點擊開啟 7 日預報與 PM2.5 詳情`;
+  btn.textContent = text;
+  btn.addEventListener('click', () => openWeatherModal());
+  badgesEl.appendChild(btn);
+}
+
+function refreshVisibleWeatherBadges() {
+  if (state.currentView === 'day') {
+    appendDayWeatherBadge(document.getElementById('day-holiday-badges'), state.currentDateStr);
+  }
+  if (state.currentView === 'week') {
+    document.querySelectorAll('.week-day-col-header[data-date]').forEach((header) => {
+      const wSpan = header.querySelector('.week-day-weather');
+      if (wSpan) {
+        wSpan.textContent = getWeekDayWeatherText(header.dataset.date);
+      }
+    });
+  }
+}
+
+function renderWeatherCapsule() {
+  const capEl = document.getElementById('weather-capsule');
+  const locEl = document.getElementById('weather-cap-loc');
+  const mainEl = document.getElementById('weather-cap-main');
+  const pmWrap = document.getElementById('weather-cap-pm');
+  const pmText = document.getElementById('weather-cap-pm-text');
+  if (!capEl || !locEl || !mainEl || !pmWrap || !pmText) return;
+
+  const locName = weatherState.location?.name || '定位中';
+  locEl.textContent = `📍 ${locName}`;
+
+  if (weatherState.current) {
+    const w = getWmoWeatherInfo(weatherState.current.weatherCode, weatherState.current.isDay);
+    mainEl.textContent = `${w.icon} ${weatherState.current.temp}°C ${w.label}`;
+  } else {
+    mainEl.textContent = weatherState.loading ? '☁️ 更新中…' : '☁️ --°C';
+  }
+
+  const pmVal = weatherState.air?.pm25;
+  const pmInfo = getPm25LevelInfo(pmVal);
+  pmWrap.className = `weather-cap-pm ${pmInfo.cls}`;
+  pmText.textContent = pmVal !== null && pmVal !== undefined ? `PM2.5 ${Math.round(pmVal)}` : 'PM2.5 --';
+
+  if (weatherState.current) {
+    const w = getWmoWeatherInfo(weatherState.current.weatherCode, weatherState.current.isDay);
+    capEl.title = `${locName}｜${w.label} ${weatherState.current.temp}°C｜PM2.5 ${pmVal ?? '--'} (${pmInfo.label}) — 點擊查看詳情與未來 7 天預報`;
+  }
+}
+
+function formatForecastDateLabel(dateStr, idx) {
+  if (idx === 0) return '今天';
+  if (idx === 1) return '明天';
+  const d = parseDateStr(dateStr);
+  const dow = ['日', '一', '二', '三', '四', '五', '六'][d.getDay()];
+  return `${d.getMonth() + 1}/${d.getDate()} (${dow})`;
+}
+
+function renderWeatherModal() {
+  const modal = document.getElementById('weather-modal');
+  const updatedEl = document.getElementById('weather-updated-label');
+  const cardsEl = document.getElementById('weather-current-cards');
+  const forecastEl = document.getElementById('weather-forecast-list');
+  if (!modal || !cardsEl || !forecastEl) return;
+
+  if (updatedEl) {
+    if (weatherState.loading) {
+      updatedEl.textContent = '正在更新最新氣象與空氣品質…';
+    } else if (weatherState.fetchedAt) {
+      const dt = new Date(weatherState.fetchedAt);
+      const hh = String(dt.getHours()).padStart(2, '0');
+      const mm = String(dt.getMinutes()).padStart(2, '0');
+      updatedEl.textContent = `最後更新：${hh}:${mm}${weatherState.error ? `（${weatherState.error}）` : ''}`;
+    } else {
+      updatedEl.textContent = weatherState.error || '尚未取得資料';
+    }
+  }
+
+  // 高亮常用城市 chip
+  document.querySelectorAll('.weather-city-chip').forEach((chip) => {
+    chip.classList.toggle('active', chip.dataset.name === weatherState.location?.name);
+  });
+
+  if (!weatherState.current) {
+    cardsEl.innerHTML = `<div class="weather-summary-card"><div class="weather-pm-advice">${weatherState.loading ? '正在載入即時氣溫與天候資料…' : '暫時無法取得即時氣象，請檢查網路後點右上角 🔄 重試。'}</div></div>`;
+  } else {
+    const cur = weatherState.current;
+    const w = getWmoWeatherInfo(cur.weatherCode, cur.isDay);
+    const todayRec = weatherState.daily[0];
+    const pmVal = weatherState.air?.pm25;
+    const pmInfo = getPm25LevelInfo(pmVal);
+    const aqiText = weatherState.air?.usAqi !== null && weatherState.air?.usAqi !== undefined
+      ? `US AQI ${weatherState.air.usAqi}`
+      : 'US AQI --';
+
+    cardsEl.innerHTML = `
+      <div class="weather-summary-card">
+        <div class="weather-card-top">
+          <span class="weather-card-loc">📍 ${escapeHtml(weatherState.location?.name || '目前位置')}</span>
+          <span class="weather-source-tag">${escapeHtml(getLocationSourceLabel(weatherState.location?.source))}</span>
+        </div>
+        <div class="weather-now-hero">
+          <span class="weather-now-icon">${w.icon}</span>
+          <span class="weather-now-temp">${cur.temp}°C</span>
+          <span class="weather-now-desc">${escapeHtml(w.label)}</span>
+        </div>
+        <div class="weather-now-metrics">
+          <span>體感 ${cur.apparentTemp ?? '--'}°C</span>
+          <span>濕度 ${cur.humidity ?? '--'}%</span>
+          <span>風速 ${cur.windSpeed ?? '--'} km/h</span>
+          ${todayRec ? `<span>今日 ${todayRec.tMin ?? '--'}° ~ ${todayRec.tMax ?? '--'}°</span>` : ''}
+        </div>
+      </div>
+      <div class="weather-summary-card">
+        <div class="weather-card-top">
+          <span class="weather-card-loc">🌬️ 空氣品質 (PM2.5)</span>
+          <span class="weather-source-tag">${escapeHtml(aqiText)}</span>
+        </div>
+        <div class="weather-pm-hero ${pmInfo.cls}">
+          <span class="weather-pm-value">${pmVal !== null && pmVal !== undefined ? pmVal : '--'}</span>
+          <span class="weather-pm-unit">µg/m³</span>
+          <span class="weather-pm-badge ${pmInfo.cls}">
+            <span class="pm-dot"></span>${escapeHtml(pmInfo.label)}
+          </span>
+        </div>
+        <div class="weather-pm-advice">${escapeHtml(pmInfo.advice)}</div>
+      </div>
+    `;
+  }
+
+  forecastEl.replaceChildren();
+  if (!weatherState.daily.length) {
+    forecastEl.innerHTML = `<div class="search-empty-hint">尚無未來 7 天預報資料</div>`;
+    return;
+  }
+
+  const mins = weatherState.daily.map(d => d.tMin).filter(v => v !== null);
+  const maxs = weatherState.daily.map(d => d.tMax).filter(v => v !== null);
+  const weekMin = mins.length ? Math.min(...mins) : 0;
+  const weekMax = maxs.length ? Math.max(...maxs) : 35;
+  const span = Math.max(1, weekMax - weekMin);
+
+  weatherState.daily.forEach((day, idx) => {
+    const w = getWmoWeatherInfo(day.weatherCode, 1);
+    const leftPct = day.tMin !== null ? Math.max(0, Math.min(100, ((day.tMin - weekMin) / span) * 100)) : 0;
+    const rightPct = day.tMax !== null ? Math.max(0, Math.min(100, ((day.tMax - weekMin) / span) * 100)) : 100;
+    const widthPct = Math.max(10, rightPct - leftPct);
+
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = `weather-forecast-row ${idx === 0 ? 'is-today' : ''}`;
+    row.title = `點擊切換至 ${day.dateStr} 日曆頁面`;
+    row.innerHTML = `
+      <span class="wf-date">${escapeHtml(formatForecastDateLabel(day.dateStr, idx))}</span>
+      <span class="wf-cond"><span>${w.icon}</span><span>${escapeHtml(w.label)}</span></span>
+      <span class="wf-rain">${day.precipProb !== null ? `💧${day.precipProb}%` : ''}</span>
+      <span class="wf-tmin">${day.tMin !== null ? `${day.tMin}°` : '--'}</span>
+      <div class="wf-bar-track" aria-hidden="true">
+        <div class="wf-bar-fill" style="left:${leftPct.toFixed(1)}%;width:${widthPct.toFixed(1)}%"></div>
+      </div>
+      <span class="wf-tmax">${day.tMax !== null ? `${day.tMax}°` : '--'}</span>
+    `;
+    row.addEventListener('click', () => {
+      closeDialog(modal);
+      openDayView(day.dateStr);
+    });
+    forecastEl.appendChild(row);
+  });
+}
+
+function renderWeatherModalIfOpen() {
+  const modal = document.getElementById('weather-modal');
+  if (modal?.open) {
+    renderWeatherModal();
+  }
+}
+
+function openWeatherModal() {
+  const modal = document.getElementById('weather-modal');
+  if (!modal) return;
+  renderWeatherModal();
+  openDialog(modal);
+}
+
+async function refreshWeatherData({ forceAutoLoc = false, overrideLoc = null } = {}) {
+  if (weatherState.loading) return;
+  weatherState.loading = true;
+  weatherState.error = '';
+  renderWeatherCapsule();
+  renderWeatherModalIfOpen();
+
+  try {
+    let loc = overrideLoc;
+    if (!loc) {
+      loc = await resolveWeatherLocation({ forceAuto: forceAutoLoc });
+    } else {
+      saveWeatherLocation(loc);
+    }
+    weatherState.location = loc;
+    const bundle = await fetchOpenMeteoBundle(loc.lat, loc.lon);
+    weatherState.current = bundle.current;
+    weatherState.air = bundle.air;
+    weatherState.daily = bundle.daily;
+    weatherState.fetchedAt = Date.now();
+    rebuildWeatherDailyMap(weatherState.daily);
+    saveWeatherCache();
+  } catch (err) {
+    weatherState.error = err?.message || '更新失敗，顯示快取資料';
+  } finally {
+    weatherState.loading = false;
+    renderWeatherCapsule();
+    renderWeatherModalIfOpen();
+    refreshVisibleWeatherBadges();
+  }
+}
+
+async function searchWeatherCities(query) {
+  const q = String(query || '').trim();
+  const resultsEl = document.getElementById('weather-city-results');
+  if (!resultsEl) return;
+  if (!q) {
+    resultsEl.classList.add('hidden');
+    resultsEl.replaceChildren();
+    return;
+  }
+
+  resultsEl.classList.remove('hidden');
+  resultsEl.innerHTML = `<div class="weather-city-result-sub" style="padding:4px 6px;">搜尋「${escapeHtml(q)}」中…</div>`;
+
+  try {
+    const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=zh&format=json`;
+    const data = await fetchJsonWithTimeout(url, 6000);
+    const list = Array.isArray(data?.results) ? data.results : [];
+    resultsEl.replaceChildren();
+
+    if (!list.length) {
+      resultsEl.innerHTML = `<div class="weather-city-result-sub" style="padding:4px 6px;">找不到符合「${escapeHtml(q)}」的城市，可嘗試輸入英文或簡稱（如 Taipei、Taichung、Tokyo）。</div>`;
+      return;
+    }
+
+    list.forEach((item) => {
+      const displayName = normalizeCityNameToZh(item.name);
+      const subParts = [item.admin1, item.country].filter(Boolean).map(normalizeCityNameToZh);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'weather-city-result-item';
+      btn.innerHTML = `
+        <span>📍 ${escapeHtml(displayName)}</span>
+        <span class="weather-city-result-sub">${escapeHtml(subParts.join(' · '))}</span>
+      `;
+      btn.addEventListener('click', () => {
+        resultsEl.classList.add('hidden');
+        resultsEl.replaceChildren();
+        const input = document.getElementById('weather-city-input');
+        if (input) input.value = '';
+        refreshWeatherData({
+          overrideLoc: {
+            name: displayName,
+            lat: Number(item.latitude),
+            lon: Number(item.longitude),
+            mode: 'manual',
+            source: 'manual'
+          }
+        });
+      });
+      resultsEl.appendChild(btn);
+    });
+  } catch (_) {
+    resultsEl.innerHTML = `<div class="weather-city-result-sub" style="padding:4px 6px;">城市搜尋連線失敗，請稍後再試或點選下方快速城市。</div>`;
+  }
+}
+
+function initWeatherWidget() {
+  const hasCache = loadWeatherCache();
+  if (hasCache) {
+    renderWeatherCapsule();
+    refreshVisibleWeatherBadges();
+  }
+
+  document.getElementById('weather-capsule')?.addEventListener('click', openWeatherModal);
+  document.getElementById('btn-close-weather')?.addEventListener('click', () => {
+    closeDialog(document.getElementById('weather-modal'));
+  });
+  document.getElementById('btn-weather-refresh')?.addEventListener('click', () => {
+    refreshWeatherData({ forceAutoLoc: false, overrideLoc: weatherState.location?.mode === 'manual' ? weatherState.location : null });
+  });
+  document.getElementById('btn-weather-auto-loc')?.addEventListener('click', () => {
+    const resultsEl = document.getElementById('weather-city-results');
+    if (resultsEl) resultsEl.classList.add('hidden');
+    refreshWeatherData({ forceAutoLoc: true });
+  });
+
+  const cityInput = document.getElementById('weather-city-input');
+  document.getElementById('btn-weather-search-city')?.addEventListener('click', () => {
+    searchWeatherCities(cityInput?.value || '');
+  });
+  cityInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      searchWeatherCities(cityInput.value);
+    }
+  });
+
+  document.querySelectorAll('.weather-city-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const resultsEl = document.getElementById('weather-city-results');
+      if (resultsEl) resultsEl.classList.add('hidden');
+      refreshWeatherData({
+        overrideLoc: {
+          name: chip.dataset.name,
+          lat: Number(chip.dataset.lat),
+          lon: Number(chip.dataset.lon),
+          mode: 'manual',
+          source: 'manual'
+        }
+      });
+    });
+  });
+
+  const isStale = !weatherState.fetchedAt || (Date.now() - weatherState.fetchedAt) > WEATHER_STALE_MS;
+  if (!hasCache || isStale) {
+    refreshWeatherData();
+  }
+
+  setInterval(() => {
+    if (document.visibilityState === 'visible') {
+      refreshWeatherData({ overrideLoc: weatherState.location?.mode === 'manual' ? weatherState.location : null });
+    }
+  }, WEATHER_REFRESH_MS);
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      const staleNow = !weatherState.fetchedAt || (Date.now() - weatherState.fetchedAt) > WEATHER_STALE_MS;
+      if (staleNow) {
+        refreshWeatherData({ overrideLoc: weatherState.location?.mode === 'manual' ? weatherState.location : null });
+      }
+    }
+  });
 }
 
 initApp();

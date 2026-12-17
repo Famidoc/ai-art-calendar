@@ -115,14 +115,33 @@
             <span id="hero-month-lunar" class="hero-month-lunar">丁未羊年 · 端月</span>
           </div>
         </div>
-        <div class="artwork-title-row">
-          <input
-            id="artwork-caption-input"
-            type="text"
-            class="artwork-caption-input"
-            placeholder="點擊輸入本月 AI 繪圖作品名稱或題詞..."
-            title="點擊即可編輯此年份本月的畫作標題或心情隨筆"
-          />
+        <div class="artwork-caption-right">
+          <button
+            id="weather-capsule"
+            type="button"
+            class="weather-capsule no-drag"
+            title="點擊查看即時天氣詳情、PM2.5 空氣品質與未來 7 天預報（支援切換城市）"
+            aria-haspopup="dialog"
+            aria-controls="weather-modal"
+          >
+            <span id="weather-cap-loc" class="weather-cap-loc">📍 定位中</span>
+            <span class="weather-cap-sep" aria-hidden="true">·</span>
+            <span id="weather-cap-main" class="weather-cap-main">☁️ --°C</span>
+            <span class="weather-cap-sep" aria-hidden="true">·</span>
+            <span id="weather-cap-pm" class="weather-cap-pm pm-unknown">
+              <span class="pm-dot" aria-hidden="true"></span>
+              <span id="weather-cap-pm-text">PM2.5 --</span>
+            </span>
+          </button>
+          <div class="artwork-title-row">
+            <input
+              id="artwork-caption-input"
+              type="text"
+              class="artwork-caption-input"
+              placeholder="點擊輸入本月 AI 繪圖作品名稱或題詞..."
+              title="點擊即可編輯此年份本月的畫作標題或心情隨筆"
+            />
+          </div>
         </div>
       </div>
 
@@ -319,6 +338,51 @@
           <div class="cloud-config-actions">
             <button id="btn-save-cloud-url" type="button" class="add-btn">💾 儲存並同步</button>
             <button id="btn-clear-cloud-url" type="button" class="pill-btn">🔒 切回純本機模式</button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- 即時氣象、PM2.5 與未來 7 天預報視窗 -->
+    <dialog id="weather-modal" class="cal-dialog weather-modal-dialog" closedby="any" aria-labelledby="weather-modal-title">
+      <div class="search-modal-panel weather-modal-panel">
+        <div class="search-modal-header weather-modal-header">
+          <div class="weather-modal-title-wrap">
+            <h2 id="weather-modal-title" class="weather-modal-title">🌤️ 當地即時氣象與 7 日預報</h2>
+            <span id="weather-updated-label" class="weather-updated-label">尚未更新</span>
+          </div>
+          <div class="weather-header-actions">
+            <button id="btn-weather-refresh" type="button" class="icon-btn" title="立即重新整理氣象與 PM2.5" aria-label="重新整理氣象">🔄</button>
+            <button id="btn-close-weather" type="button" class="icon-btn" title="關閉氣象視窗 (Esc)" aria-label="關閉氣象視窗">✕</button>
+          </div>
+        </div>
+
+        <div class="weather-modal-body">
+          <div class="weather-location-bar">
+            <div class="weather-loc-search-wrap">
+              <input id="weather-city-input" type="search" class="text-input weather-city-input" placeholder="搜尋城市切換地點（如：台北、台中、東京）..." autocomplete="off" />
+              <button id="btn-weather-search-city" type="button" class="pill-btn">搜尋</button>
+              <button id="btn-weather-auto-loc" type="button" class="pill-btn weather-auto-loc-btn" title="自動偵測目前所在位置">📍 自動定位</button>
+            </div>
+            <div id="weather-city-results" class="weather-city-results hidden"></div>
+            <div class="weather-quick-cities" aria-label="常用城市快速切換">
+              <button type="button" class="weather-city-chip" data-name="台北市" data-lat="25.0330" data-lon="121.5654">台北</button>
+              <button type="button" class="weather-city-chip" data-name="新竹市" data-lat="24.8138" data-lon="120.9675">新竹</button>
+              <button type="button" class="weather-city-chip" data-name="台中市" data-lat="24.1477" data-lon="120.6736">台中</button>
+              <button type="button" class="weather-city-chip" data-name="台南市" data-lat="22.9997" data-lon="120.2270">台南</button>
+              <button type="button" class="weather-city-chip" data-name="高雄市" data-lat="22.6273" data-lon="120.3014">高雄</button>
+              <button type="button" class="weather-city-chip" data-name="花蓮縣" data-lat="23.9872" data-lon="121.6015">花蓮</button>
+            </div>
+          </div>
+
+          <div id="weather-current-cards" class="weather-current-cards"></div>
+
+          <div class="weather-forecast-section">
+            <div class="weather-section-head">
+              <h3>📅 未來 7 天預報</h3>
+              <span class="weather-section-hint">點擊日期可跳轉至當日日曆</span>
+            </div>
+            <div id="weather-forecast-list" class="weather-forecast-list"></div>
           </div>
         </div>
       </div>

@@ -476,10 +476,92 @@ input[type="range"] {
   color: #cbd5e1;
 }
 
-.artwork-title-row {
+.artwork-caption-right {
   flex: 1;
-  max-width: 480px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
 }
+
+.artwork-title-row {
+  flex: 0 1 320px;
+  min-width: 140px;
+  max-width: 360px;
+}
+
+/* 常駐即時氣象與 PM2.5 毛玻璃膠囊 (位置 B：月/週/日曆全視圖常駐) */
+.weather-capsule {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.62);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #f1f5f9;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+}
+
+.weather-capsule:hover,
+.weather-capsule:focus-visible {
+  background: rgba(15, 23, 42, 0.86);
+  border-color: var(--accent-sky);
+  box-shadow: 0 6px 20px rgba(56, 189, 248, 0.25);
+  transform: translateY(-1px);
+  outline: none;
+}
+
+.weather-cap-loc {
+  color: #bae6fd;
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.weather-cap-sep {
+  color: rgba(148, 163, 184, 0.55);
+}
+
+.weather-cap-main {
+  color: #ffffff;
+}
+
+.weather-cap-pm {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 700;
+}
+
+.pm-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: currentColor;
+  box-shadow: 0 0 6px currentColor;
+}
+
+/* 台灣 PM2.5 空氣品質分級色系 */
+.pm-good { color: #34d399; }
+.pm-moderate { color: #fbbf24; }
+.pm-sensitive { color: #fb923c; }
+.pm-unhealthy { color: #f87171; }
+.pm-very-unhealthy { color: #c084fc; }
+.pm-hazardous { color: #fb7185; }
+.pm-unknown { color: #94a3b8; }
 
 .artwork-caption-input {
   width: 100%;
@@ -951,6 +1033,18 @@ input[type="range"] {
   font-size: 0.68rem;
   color: var(--holiday-red);
   min-height: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.week-day-weather {
+  color: #bae6fd;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-size: 0.66rem;
 }
 
 .week-day-body {
@@ -1084,6 +1178,28 @@ input[type="range"] {
   background: rgba(251, 191, 36, 0.15);
   border: 1px solid rgba(251, 191, 36, 0.42);
   color: #fde68a;
+}
+
+.day-weather-badge {
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 99px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #bae6fd;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: all 0.15s ease;
+}
+
+.day-weather-badge:hover {
+  background: rgba(56, 189, 248, 0.28);
+  border-color: var(--accent-sky);
+  color: #ffffff;
 }
 
 .holiday-override-btn {
@@ -1986,7 +2102,7 @@ dialog.cal-dialog.memo-lightbox-dialog[open]:where(:not([data-closing]))::backdr
     border-color: rgba(56, 189, 248, 0.3);
   }
 
-  /* 繪圖區底部月份浮水印與題詞：置於畫布下方獨立資訊列，不裁切畫作且完整顯示題詞 */
+  /* 繪圖區底部月份浮水印、氣象膠囊與題詞：置於畫布下方獨立資訊列，不裁切畫作且完整顯示 */
   .artwork-caption-box,
   .widget-container.view-week .artwork-caption-box,
   .widget-container.view-day .artwork-caption-box {
@@ -1997,13 +2113,29 @@ dialog.cal-dialog.memo-lightbox-dialog[open]:where(:not([data-closing]))::backdr
     bottom: auto;
     flex-shrink: 0;
     width: 100%;
-    padding: 3px 10px;
-    gap: 8px;
+    padding: 4px 8px;
+    gap: 6px;
+    flex-wrap: wrap;
     align-items: center;
-    background: rgba(9, 13, 22, 0.86);
+    background: rgba(9, 13, 22, 0.88);
     border-top: 1px solid rgba(255, 255, 255, 0.08);
   }
+  .artwork-caption-right {
+    display: contents;
+  }
+  .weather-capsule {
+    order: 2;
+    margin-left: auto;
+    padding: 3px 8px;
+    font-size: 0.68rem;
+    gap: 4px;
+    max-width: 100%;
+  }
+  .weather-cap-loc {
+    max-width: 72px;
+  }
   .month-hero-badge {
+    order: 1;
     gap: 6px;
     flex-shrink: 0;
   }
@@ -2029,7 +2161,8 @@ dialog.cal-dialog.memo-lightbox-dialog[open]:where(:not([data-closing]))::backdr
     line-height: 1.15;
   }
   .artwork-title-row {
-    flex: 1;
+    order: 3;
+    flex: 1 1 100%;
     min-width: 0;
     max-width: none;
     display: flex;
@@ -2039,7 +2172,7 @@ dialog.cal-dialog.memo-lightbox-dialog[open]:where(:not([data-closing]))::backdr
   .widget-container.view-week .artwork-caption-input,
   .widget-container.view-day .artwork-caption-input {
     width: 100%;
-    max-width: 240px;
+    max-width: none;
     font-size: 0.72rem;
     padding: 2px 8px;
     text-align: center;
@@ -2172,7 +2305,8 @@ dialog.cal-dialog.memo-lightbox-dialog[open]:where(:not([data-closing]))::backdr
   }
   .lunar-badge,
   .holiday-badge,
-  .solar-badge {
+  .solar-badge,
+  .day-weather-badge {
     font-size: 0.63rem;
     padding: 2px 5px;
   }
@@ -2536,6 +2670,373 @@ dialog.cal-dialog.memo-lightbox-dialog[open]:where(:not([data-closing]))::backdr
   gap: 8px;
   justify-content: flex-end;
   margin-top: 2px;
+}
+
+/* ==================== 即時氣象與 7 日預報彈窗 ==================== */
+.weather-modal-panel {
+  width: min(94vw, 640px);
+  max-height: 86dvh;
+}
+
+.weather-modal-header {
+  justify-content: space-between;
+  padding: 12px 16px 10px;
+}
+
+.weather-modal-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.weather-modal-title {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.weather-updated-label {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.weather-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.weather-modal-body {
+  padding: 12px 16px 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.weather-location-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.weather-loc-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.weather-city-input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  font-size: 0.84rem;
+  background: rgba(2, 6, 23, 0.72);
+  color: var(--text-main);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 8px;
+  user-select: text;
+}
+
+.weather-city-input:focus {
+  outline: none;
+  border-color: var(--accent-sky);
+}
+
+.weather-city-results {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: rgba(2, 6, 23, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 10px;
+  padding: 6px;
+  max-height: 170px;
+  overflow-y: auto;
+}
+
+.weather-city-result-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  background: rgba(30, 41, 59, 0.6);
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 6px 10px;
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.weather-city-result-item:hover {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+.weather-city-result-sub {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.weather-quick-cities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.weather-city-chip {
+  background: rgba(30, 41, 59, 0.78);
+  color: var(--text-secondary);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-family: inherit;
+  font-size: 0.74rem;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.weather-city-chip:hover,
+.weather-city-chip.active {
+  background: rgba(56, 189, 248, 0.22);
+  color: #e0f2fe;
+  border-color: rgba(56, 189, 248, 0.55);
+}
+
+.weather-current-cards {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 10px;
+}
+
+.weather-summary-card {
+  background: rgba(30, 41, 59, 0.62);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.weather-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.weather-card-loc {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #e0f2fe;
+}
+
+.weather-source-tag {
+  font-size: 0.68rem;
+  color: var(--text-secondary);
+  background: rgba(15, 23, 42, 0.6);
+  padding: 2px 7px;
+  border-radius: 99px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.weather-now-hero {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.weather-now-icon {
+  font-size: 2rem;
+  line-height: 1;
+}
+
+.weather-now-temp {
+  font-size: 2rem;
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: -0.02em;
+}
+
+.weather-now-desc {
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: #bae6fd;
+}
+
+.weather-now-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+.weather-pm-hero {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.weather-pm-value {
+  font-size: 1.75rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.weather-pm-unit {
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+}
+
+.weather-pm-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid currentColor;
+}
+
+.weather-pm-advice {
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.weather-forecast-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.weather-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.weather-section-head h3 {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.weather-section-hint {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.weather-forecast-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.weather-forecast-row {
+  display: grid;
+  grid-template-columns: 92px 86px 48px 34px minmax(52px, 1fr) 34px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: rgba(30, 41, 59, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.weather-forecast-row:hover {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.48);
+  transform: translateY(-1px);
+}
+
+.weather-forecast-row.is-today {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.1);
+}
+
+.wf-date {
+  font-weight: 700;
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+
+.wf-cond {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #cbd5e1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wf-rain {
+  font-size: 0.72rem;
+  color: #7dd3fc;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.wf-tmin {
+  font-size: 0.78rem;
+  color: #94a3b8;
+  text-align: right;
+}
+
+.wf-tmax {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #fef08a;
+  text-align: right;
+}
+
+.wf-bar-track {
+  position: relative;
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(15, 23, 42, 0.85);
+  overflow: hidden;
+}
+
+.wf-bar-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #38bdf8 0%, #34d399 45%, #fbbf24 80%, #fb7185 100%);
+}
+
+@media (max-width: 640px) {
+  .weather-current-cards {
+    grid-template-columns: 1fr;
+  }
+  .weather-loc-search-wrap {
+    flex-wrap: wrap;
+  }
+  .weather-forecast-row {
+    grid-template-columns: 76px 76px 42px 30px minmax(36px, 1fr) 30px;
+    gap: 4px;
+    padding: 7px 8px;
+    font-size: 0.73rem;
+  }
 }
 
 /* ==================== 底部版權頁尾 (Footer) ==================== */
