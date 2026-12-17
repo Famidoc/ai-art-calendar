@@ -891,6 +891,7 @@ const IDB_NAME = 'ArtCalendarUniversalDB';
 const IDB_STORE = 'appStateStore';
 const IDB_KEY = 'universal_calendar_data';
 const CLOUD_SYNC_URL_KEY = 'antigravity_cloud_sync_url_v1';
+const CLOUD_SYNC_TOKEN_KEY = 'antigravity_cloud_sync_token_v1';
 const PENDING_DATES_KEY = 'antigravity_pending_replace_dates_v1';
 const PENDING_ART_KEY = 'antigravity_pending_month_art_v1';
 
@@ -917,6 +918,28 @@ function setCloudSyncUrl(url) {
       return '';
     }
     localStorage.setItem(CLOUD_SYNC_URL_KEY, trimmed);
+    return trimmed;
+  } catch {
+    return '';
+  }
+}
+
+function getCloudSyncToken() {
+  try {
+    return (localStorage.getItem(CLOUD_SYNC_TOKEN_KEY) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+function setCloudSyncToken(token) {
+  const trimmed = (token || '').trim();
+  try {
+    if (!trimmed) {
+      localStorage.removeItem(CLOUD_SYNC_TOKEN_KEY);
+      return '';
+    }
+    localStorage.setItem(CLOUD_SYNC_TOKEN_KEY, trimmed);
     return trimmed;
   } catch {
     return '';
@@ -1261,6 +1284,14 @@ async function persistLocalStateOnly() {
 async function syncWithCloud({ pushLocal = true, quiet = false } = {}) {
   const cloudSyncUrl = getCloudSyncUrl();
   if (!cloudSyncUrl) return false;
+  const cloudSyncToken = getCloudSyncToken();
+  if (!cloudSyncToken) {
+    setSaveStatus('🔒 尚未設定雲端密鑰');
+    if (!quiet) {
+      document.getElementById('btn-cloud-config')?.click();
+    }
+    return false;
+  }
   if (cloudSyncInFlight) {
     pendingCloudSyncOptions = {
       pushLocal: Boolean(pendingCloudSyncOptions?.pushLocal || pushLocal),
@@ -1350,6 +1381,7 @@ async function syncWithCloud({ pushLocal = true, quiet = false } = {}) {
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
           action: 'sync_batch',
+          token: cloudSyncToken,
           days: lightDays,
           weekMemos: state.data.weekMemos || {},
           monthArt: monthArtPayload,
@@ -1371,10 +1403,26 @@ async function syncWithCloud({ pushLocal = true, quiet = false } = {}) {
         }
       }
     } else {
-      const res = await fetch(`${cloudSyncUrl}?action=sync&forceGcal=${!quiet ? '1' : '0'}&t=${Date.now()}`);
+      const res = await fetch(cloudSyncUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'sync_pull',
+          token: cloudSyncToken,
+          forceGcal: !quiet
+        })
+      });
       if (res.ok) {
         cloudPayload = await res.json();
       }
+    }
+
+    if (cloudPayload && (cloudPayload.code === 403 || cloudPayload.code === 503)) {
+      setSaveStatus('🔒 雲端驗證失敗，請檢查密鑰');
+      if (cloudPayload.code === 403 && !quiet) {
+        window.dispatchEvent(new CustomEvent('cloud-auth-failed', { detail: { message: cloudPayload.error || '未授權：API 密鑰無效' } }));
+      }
+      return false;
     }
 
     if (cloudPayload && cloudPayload.ok) {
@@ -3375,41 +3423,82 @@ async function initApp() {
   // 雲端同步按鈕、個人雲端設定彈窗與自動焦點同步
   const cloudConfigModal = document.getElementById('cloud-config-modal');
   const cloudUrlInput = document.getElementById('cloud-sync-url-input');
+  const cloudTokenInput = document.getElementById('cloud-sync-token-input');
+  const toggleTokenBtn = document.getElementById('btn-toggle-cloud-token');
   const cloudConfigStatus = document.getElementById('cloud-config-status');
+  const saveCloudBtn = document.getElementById('btn-save-cloud-url');
 
-  function openCloudConfigModal() {
+  function openCloudConfigModal(customErrorMsg = '') {
     if (!cloudConfigModal) return;
     const currentUrl = getCloudSyncUrl();
+    const currentToken = getCloudSyncToken();
     if (cloudUrlInput) cloudUrlInput.value = currentUrl;
+    if (cloudTokenInput) {
+      cloudTokenInput.value = currentToken;
+      cloudTokenInput.type = 'password';
+    }
+    if (toggleTokenBtn) {
+      toggleTokenBtn.setAttribute('aria-pressed', 'false');
+      toggleTokenBtn.setAttribute('aria-label', '顯示密鑰');
+      toggleTokenBtn.textContent = '👁️';
+    }
     if (cloudConfigStatus) {
-      cloudConfigStatus.textContent = currentUrl
-        ? '目前狀態：已綁定個人雲端資料庫'
-        : '目前狀態：純本機離線模式（未連結雲端）';
-      cloudConfigStatus.style.color = currentUrl ? 'var(--accent-emerald)' : 'var(--text-secondary)';
+      if (customErrorMsg) {
+        cloudConfigStatus.textContent = `⚠️ ${customErrorMsg}`;
+        cloudConfigStatus.style.color = 'var(--accent-rose)';
+      } else if (currentUrl && currentToken) {
+        cloudConfigStatus.textContent = '目前狀態：已綁定個人雲端資料庫（含密鑰驗證）';
+        cloudConfigStatus.style.color = 'var(--accent-emerald)';
+      } else if (currentUrl && !currentToken) {
+        cloudConfigStatus.textContent = '🔐 已填寫雲端網址，請輸入 API_TOKEN 以啟用同步';
+        cloudConfigStatus.style.color = 'var(--accent-amber)';
+      } else {
+        cloudConfigStatus.textContent = '目前狀態：純本機離線模式（未連結雲端）';
+        cloudConfigStatus.style.color = 'var(--text-secondary)';
+      }
     }
     openDialog(cloudConfigModal);
-    cloudUrlInput?.focus();
+    if (currentUrl && !currentToken && cloudTokenInput) {
+      cloudTokenInput.focus();
+    } else {
+      cloudUrlInput?.focus();
+    }
   }
 
   function closeCloudConfigModal() {
     closeDialog(cloudConfigModal);
   }
 
+  window.addEventListener('cloud-auth-failed', (ev) => {
+    openCloudConfigModal(ev?.detail?.message || '未授權：API 密鑰無效，請重新確認');
+  });
+
+  toggleTokenBtn?.addEventListener('click', () => {
+    if (!cloudTokenInput) return;
+    const isMasked = cloudTokenInput.type === 'password';
+    cloudTokenInput.type = isMasked ? 'text' : 'password';
+    toggleTokenBtn.setAttribute('aria-pressed', isMasked ? 'true' : 'false');
+    toggleTokenBtn.setAttribute('aria-label', isMasked ? '隱藏密鑰' : '顯示密鑰');
+    toggleTokenBtn.textContent = isMasked ? '🙈' : '👁️';
+  });
+
   document.getElementById('btn-cloud-sync')?.addEventListener('click', () => {
-    if (!getCloudSyncUrl()) {
-      openCloudConfigModal();
+    if (!getCloudSyncUrl() || !getCloudSyncToken()) {
+      openCloudConfigModal(getCloudSyncUrl() && !getCloudSyncToken() ? '請先輸入雲端 API 密鑰 (API_TOKEN)' : '');
       return;
     }
     syncWithCloud({ pushLocal: true, quiet: false });
   });
 
-  document.getElementById('btn-cloud-config')?.addEventListener('click', openCloudConfigModal);
+  document.getElementById('btn-cloud-config')?.addEventListener('click', () => openCloudConfigModal(''));
   document.getElementById('btn-close-cloud-config')?.addEventListener('click', closeCloudConfigModal);
 
-  document.getElementById('btn-save-cloud-url')?.addEventListener('click', async () => {
+  saveCloudBtn?.addEventListener('click', async () => {
     const raw = (cloudUrlInput?.value || '').trim();
+    const rawToken = (cloudTokenInput?.value || '').trim();
     if (!raw) {
       setCloudSyncUrl('');
+      setCloudSyncToken('');
       closeCloudConfigModal();
       setSaveStatus('🔒 已切換為純本機模式');
       return;
@@ -3419,19 +3508,65 @@ async function initApp() {
         cloudConfigStatus.textContent = '⚠️ 網址格式不正確，請確認為 https://script.google.com/macros/s/.../exec';
         cloudConfigStatus.style.color = 'var(--accent-rose)';
       }
+      cloudUrlInput?.focus();
       return;
     }
-    setCloudSyncUrl(raw);
-    closeCloudConfigModal();
-    setSaveStatus('☁️ 已綁定個人雲端，正在同步...');
-    await syncWithCloud({ pushLocal: true, quiet: false });
+    if (!rawToken) {
+      if (cloudConfigStatus) {
+        cloudConfigStatus.textContent = '🔐 請輸入 Apps Script 設定的 API_TOKEN';
+        cloudConfigStatus.style.color = 'var(--accent-rose)';
+      }
+      cloudTokenInput?.focus();
+      return;
+    }
+
+    const origText = saveCloudBtn.textContent;
+    saveCloudBtn.disabled = true;
+    saveCloudBtn.textContent = '⏳ 驗證密鑰中...';
+    if (cloudConfigStatus) {
+      cloudConfigStatus.textContent = '⏳ 正在向雲端驗證 API_TOKEN...';
+      cloudConfigStatus.style.color = 'var(--text-secondary)';
+    }
+
+    try {
+      const verifyRes = await fetch(raw, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'verifyToken', token: rawToken })
+      });
+      const verifyJson = await verifyRes.json();
+      if (!verifyJson || !verifyJson.ok) {
+        if (cloudConfigStatus) {
+          cloudConfigStatus.textContent = '⚠️ ' + (verifyJson?.error || '密鑰驗證失敗，請確認 API_TOKEN 是否正確');
+          cloudConfigStatus.style.color = 'var(--accent-rose)';
+        }
+        cloudTokenInput?.focus();
+        return;
+      }
+
+      setCloudSyncUrl(raw);
+      setCloudSyncToken(rawToken);
+      closeCloudConfigModal();
+      setSaveStatus('☁️ 已綁定個人雲端，正在同步...');
+      await syncWithCloud({ pushLocal: true, quiet: false });
+    } catch (err) {
+      if (cloudConfigStatus) {
+        cloudConfigStatus.textContent = '⚠️ 雲端連線驗證失敗，請檢查網址與網路連線';
+        cloudConfigStatus.style.color = 'var(--accent-rose)';
+      }
+    } finally {
+      saveCloudBtn.disabled = false;
+      saveCloudBtn.textContent = origText;
+    }
   });
 
   document.getElementById('btn-clear-cloud-url')?.addEventListener('click', () => {
     setCloudSyncUrl('');
+    setCloudSyncToken('');
     if (cloudUrlInput) cloudUrlInput.value = '';
+    if (cloudTokenInput) cloudTokenInput.value = '';
     if (cloudConfigStatus) {
-      cloudConfigStatus.textContent = '🔒 已清除雲端連結，切回純本機離線模式';
+      cloudConfigStatus.textContent = '🔒 已清除雲端連結與密鑰，切回純本機離線模式';
       cloudConfigStatus.style.color = 'var(--text-secondary)';
     }
     setSaveStatus('🔒 已切換為純本機模式');

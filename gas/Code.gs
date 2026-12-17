@@ -124,9 +124,10 @@ function populateSettingsSheet(sheet) {
     ['項目', '設定值 / 操作說明'],
     ['我的專屬 Web App 網址 (/exec)', '（部署完成後，請將產生的 https://script.google.com/macros/s/.../exec 網址貼到此處備忘）'],
     ['步驟 1：建立自己的副本', '點選 Google 試算表左上角「檔案」➔「建立副本」，存到您自己的 Google 雲端硬碟。'],
-    ['步驟 2：部署為網頁應用程式', '點選上方「擴充功能」➔「Apps Script」➔ 右上角「部署」➔「新增部署作業」➔ 類型選「網頁應用程式」、執行身分選「我」、誰可以存取選「所有人」。'],
-    ['步驟 3：啟用 Google 日曆橋接（選用）', '在 Apps Script 編輯器上方函式選單選擇 authorizeGoogleCalendar，點「▶ 執行」並完成授權。'],
-    ['步驟 4：連結到 AI 萬用年曆 PWA', '打開年曆網頁，點選頂部「⚙️」➔「🔗」或「☁️」，貼上您的 /exec 網址並儲存即可開始同步！']
+    ['步驟 2：設定 API 存取密鑰 (API_TOKEN)', '開啟「擴充功能」➔「Apps Script」➔ 選取函式「setupApiToken」執行一次產生密鑰（或於「專案設定 → 指令碼屬性」手動新增 API_TOKEN）。'],
+    ['步驟 3：部署為網頁應用程式', '在 Apps Script 右上角「部署」➔「新增部署作業」➔ 類型選「網頁應用程式」、執行身分選「我」、誰可以存取選「所有人」。'],
+    ['步驟 4：啟用 Google 日曆橋接（選用）', '在 Apps Script 編輯器上方函式選單選擇 authorizeGoogleCalendar，點「▶ 執行」並完成授權。'],
+    ['步驟 5：連結到 AI 萬用年曆 PWA', '打開年曆網頁，點選頂部「⚙️」➔「🔗」或「☁️」，貼上您的 /exec 網址與 API_TOKEN 並儲存即可開始同步！']
   ];
   sheet.getRange(1, 1, rows.length, 2).setValues(rows);
   sheet.setFrozenRows(1);
@@ -799,10 +800,88 @@ function pushDaySchedulesToGoogleCalendar(dateStr, dayRec) {
 }
 
 /**
+ * 固定時間字串比對，降低時序側錄風險
+ */
+function _constantTimeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  if (a.length === 0 || b.length === 0) return false;
+  const maxLen = Math.max(a.length, b.length);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < maxLen; i++) {
+    const ca = i < a.length ? a.charCodeAt(i) : 0;
+    const cb = i < b.length ? b.charCodeAt(i) : 0;
+    diff |= ca ^ cb;
+  }
+  return diff === 0;
+}
+
+/**
+ * 驗證請求帶入的 API_TOKEN（未設定伺服器密鑰時 fail-closed 拒絕存取）
+ */
+function _verifyApiToken(providedToken) {
+  const expected = String(
+    PropertiesService.getScriptProperties().getProperty('API_TOKEN') || ''
+  ).trim();
+
+  if (!expected) {
+    return {
+      ok: false,
+      code: 503,
+      error: '伺服器尚未設定 API_TOKEN，請先至 Apps Script「專案設定 → 指令碼屬性」新增 API_TOKEN（或執行一次 setupApiToken 自動產生）'
+    };
+  }
+
+  if (typeof providedToken !== 'string' || !_constantTimeEqual(providedToken.trim(), expected)) {
+    return {
+      ok: false,
+      code: 403,
+      error: '未授權：API 密鑰無效或缺失'
+    };
+  }
+
+  return { ok: true };
+}
+
+/**
+ * 初次啟用時在 Apps Script 編輯器手動執行一次，自動產生高強度 API_TOKEN
+ * （若已存在則不覆寫，避免誤鎖現有裝置）
+ */
+function setupApiToken() {
+  const props = PropertiesService.getScriptProperties();
+  const existing = String(props.getProperty('API_TOKEN') || '').trim();
+  if (existing) {
+    Logger.log('⚠️ 已存在 API_TOKEN，未進行覆寫。若需輪替請先至「專案設定 → 指令碼屬性」手動移除舊值後再執行。');
+    return;
+  }
+  const seed = Utilities.getUuid() + ':' + Utilities.getUuid() + ':' + Date.now();
+  const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, seed);
+  const token = Utilities.base64EncodeWebSafe(digest).replace(/=+$/, '');
+  props.setProperty('API_TOKEN', token);
+  Logger.log('✅ 已產生並儲存新的 API_TOKEN（請妥善複製保存，勿寫入公開程式碼）：');
+  Logger.log(token);
+}
+
+/**
+ * 供 google.script.run 驗證密鑰
+ */
+function verifyCalendarToken(token) {
+  const auth = _verifyApiToken(token);
+  if (!auth.ok) {
+    return { ok: false, code: auth.code, error: auth.error };
+  }
+  return { ok: true, message: '密鑰驗證成功' };
+}
+
+/**
  * 核心：增量寫入 (Upsert) 單日行程、待辦事項、備忘錄與本週重點
  * 供 Gemini Skill 一鍵連結、網頁表單 (google.script.run) 與 API 呼叫
  */
 function upsertCalendarEntry(payload) {
+  const auth = _verifyApiToken(payload?.token);
+  if (!auth.ok) {
+    return { ok: false, code: auth.code, error: auth.error };
+  }
+
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
@@ -906,6 +985,11 @@ function upsertCalendarEntry(payload) {
  * 批次同步 (供 AI 萬用年曆前端雙向同步呼叫)
  */
 function syncCalendarBatch(payload) {
+  const auth = _verifyApiToken(payload?.token);
+  if (!auth.ok) {
+    return { ok: false, code: auth.code, error: auth.error };
+  }
+
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
@@ -1002,36 +1086,16 @@ function syncCalendarBatch(payload) {
 
 /**
  * 處理 HTTP GET：
- * 1. 若帶 action=sync -> 回傳 JSON 供萬用年曆前端拉取雲端資料
- * 2. 若帶 action=api_write -> 直接寫入並回傳 JSON
- * 3. 一般開啟或點擊 Gemini Skill 連結 -> 渲染質感確認與快寫頁面 (index.html)
+ * 1. action=status -> 僅回傳公開健康檢查狀態
+ * 2. 其他 -> 渲染不含既有行事曆機密資料的雲端快寫確認頁面 (實際送出仍需驗證 API_TOKEN)
  */
 function doGet(e) {
   const params = (e && e.parameter) ? e.parameter : {};
   const action = params.action || '';
 
-  if (action === 'sync' || action === 'get') {
-    const { daysSheet } = ensureSheets();
-    const data = readAllCalendarData();
-    const gcalStatus = pullFromGoogleCalendar(daysSheet, data.days, params.forceGcal === '1');
+  if (action === 'status') {
     return ContentService
-      .createTextOutput(JSON.stringify({ ok: true, gcalStatus, ...data }))
-      .setMimeType(ContentService.MimeType.JSON);
-  }
-
-  if (action === 'api_write') {
-    const res = upsertCalendarEntry({
-      date: params.date,
-      schedules: params.sched || params.schedules,
-      todos: params.todo || params.todos,
-      memo: params.memo,
-      memoMode: params.memoMode || 'append',
-      customHoliday: params.holiday,
-      weekKey: params.weekKey,
-      weekMemo: params.weekMemo
-    });
-    return ContentService
-      .createTextOutput(JSON.stringify(res))
+      .createTextOutput(JSON.stringify({ ok: true, status: 'Calendar API is running', authRequired: true }))
       .setMimeType(ContentService.MimeType.JSON);
   }
 
@@ -1056,13 +1120,35 @@ function doGet(e) {
 
 /**
  * 處理 HTTP POST：
- * 支援 text/plain JSON body 以避開瀏覽器 CORS OPTIONS 預檢請求
+ * 強制驗證 body.token，支援 text/plain JSON body 以避開瀏覽器 CORS OPTIONS 預檢請求
  */
 function doPost(e) {
   try {
     const rawBody = e?.postData?.contents || '{}';
     const body = JSON.parse(rawBody);
+    const auth = _verifyApiToken(body?.token);
+    if (!auth.ok) {
+      return ContentService
+        .createTextOutput(JSON.stringify({ ok: false, code: auth.code, error: auth.error }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
     const action = body.action || 'upsert';
+
+    if (action === 'verifyToken') {
+      return ContentService
+        .createTextOutput(JSON.stringify({ ok: true, message: '密鑰驗證成功' }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    if (action === 'sync_pull' || action === 'sync' || action === 'get') {
+      const { daysSheet } = ensureSheets();
+      const data = readAllCalendarData();
+      const gcalStatus = pullFromGoogleCalendar(daysSheet, data.days, Boolean(body.forceGcal));
+      return ContentService
+        .createTextOutput(JSON.stringify({ ok: true, gcalStatus, ...data }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
 
     if (action === 'sync_batch' || action === 'sync_push') {
       const res = syncCalendarBatch(body);

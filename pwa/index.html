@@ -334,6 +334,11 @@
             預設為<strong>純本機離線模式</strong>（資料安全保存在您的裝置中）。若需跨裝置同步與 Google 日曆橋接，請貼上您自己部署的 Google Apps Script Web App 網址（結尾為 <code>/exec</code>）：
           </p>
           <input id="cloud-sync-url-input" type="url" class="text-input cloud-url-input" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" />
+          <label for="cloud-sync-token-input" class="cloud-config-label" style="display:block; margin-top:10px; margin-bottom:6px; font-size:0.86rem; font-weight:600;">🔐 雲端 API 密鑰 (API_TOKEN)</label>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <input id="cloud-sync-token-input" type="password" class="text-input cloud-url-input" style="flex:1; margin:0;" placeholder="請輸入 Apps Script 設定的 API_TOKEN" autocomplete="current-password" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" />
+            <button id="btn-toggle-cloud-token" type="button" class="pill-btn" aria-pressed="false" aria-label="顯示密鑰" style="min-width:44px; min-height:44px;">👁️</button>
+          </div>
           <div id="cloud-config-status" class="cloud-config-status"></div>
           <div class="cloud-config-actions">
             <button id="btn-save-cloud-url" type="button" class="add-btn">💾 儲存並同步</button>

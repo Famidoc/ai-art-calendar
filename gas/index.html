@@ -102,6 +102,7 @@
     }
     input[type="date"],
     input[type="text"],
+    input[type="password"],
     textarea {
       width: 100%;
       padding: 10px 12px;
@@ -109,7 +110,7 @@
       border: 1px solid var(--border);
       background: rgba(15, 23, 42, 0.72);
       color: var(--text);
-      font-size: 0.95rem;
+      font-size: max(1rem, 1em);
       font-family: inherit;
     }
     textarea {
@@ -198,6 +199,12 @@
 
     <form id="entry-form">
       <div class="field-group">
+        <label for="input-token">🔐 個人存取密鑰 (API_TOKEN)</label>
+        <input type="password" id="input-token" name="api_token" autocomplete="current-password" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" required placeholder="首次使用請輸入 Apps Script 設定的 API_TOKEN" />
+        <div class="hint">僅儲存於此裝置瀏覽器本機儲存空間，不會出現在網址中。</div>
+      </div>
+
+      <div class="field-group">
         <label for="input-date">📅 日期 (YYYY-MM-DD)</label>
         <input type="date" id="input-date" required />
       </div>
@@ -231,6 +238,8 @@
   <script>
     const INITIAL = <?!= initialPayloadJson ?>;
 
+    const TOKEN_STORAGE_KEY = 'ai_art_calendar_gas_token_v1';
+    const tokenInput = document.getElementById('input-token');
     const dateInput = document.getElementById('input-date');
     const schedInput = document.getElementById('input-sched');
     const todoInput = document.getElementById('input-todo');
@@ -287,7 +296,31 @@
       `;
     }
 
+    function getStoredToken() {
+      try {
+        return (localStorage.getItem(TOKEN_STORAGE_KEY) || '').trim();
+      } catch (_) {
+        return '';
+      }
+    }
+
+    function setStoredToken(token) {
+      try {
+        const cleaned = String(token || '').trim();
+        if (cleaned) localStorage.setItem(TOKEN_STORAGE_KEY, cleaned);
+        else localStorage.removeItem(TOKEN_STORAGE_KEY);
+      } catch (_) {}
+    }
+
     function submitToCloud(payload, isAuto = false) {
+      const activeToken = (tokenInput.value || getStoredToken() || '').trim();
+      if (!activeToken) {
+        setStatus('error', '🔐 請先輸入您的 API_TOKEN 後再點擊寫入雲端萬用年曆');
+        tokenInput.focus();
+        return;
+      }
+
+      const securePayload = Object.assign({}, payload, { token: activeToken });
       setStatus('saving', isAuto ? '⏳ 正在自動寫入來自 Gemini Skill 的記事...' : '⏳ 正在寫入雲端萬用年曆...');
       saveBtn.disabled = true;
 
@@ -295,6 +328,7 @@
         .withSuccessHandler((res) => {
           saveBtn.disabled = false;
           if (res && res.ok) {
+            setStoredToken(activeToken);
             setStatus('success', `✅ 已成功寫入 ${res.date} 的 AI 萬用年曆！手機與電腦打開萬用年曆即會自動同步。`);
             renderRecordPreview(res.date, res.record);
             updateCalendarLink(res.date);
@@ -303,6 +337,10 @@
             todoInput.value = '';
             memoInput.value = '';
           } else {
+            if (res && res.code === 403) {
+              setStoredToken('');
+              tokenInput.focus();
+            }
             setStatus('error', '⚠️ 寫入失敗：' + (res?.error || '未知錯誤'));
           }
         })
@@ -310,10 +348,11 @@
           saveBtn.disabled = false;
           setStatus('error', '⚠️ 雲端連線失敗：' + (err?.message || err));
         })
-        .upsertCalendarEntry(payload);
+        .upsertCalendarEntry(securePayload);
     }
 
     // 初始化表單值
+    tokenInput.value = getStoredToken();
     dateInput.value = INITIAL.date || new Date().toISOString().slice(0, 10);
     updateCalendarLink(dateInput.value);
 

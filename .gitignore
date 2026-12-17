@@ -1,4 +1,5 @@
 node_modules/
+data/calendar-data.json
 data/window-bounds.json
 .DS_Store
 Thumbs.db
