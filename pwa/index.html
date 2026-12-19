@@ -348,6 +348,23 @@
       </div>
     </dialog>
 
+    <!-- ⏰ 當日逐時氣溫與降雨機率燈窗 (由日曆頁「⏰ 逐時」膠囊開啟) -->
+    <dialog id="hourly-weather-modal" class="cal-dialog hourly-weather-dialog" closedby="any" aria-labelledby="hourly-weather-title">
+      <div class="search-modal-panel hourly-weather-panel">
+        <div class="search-modal-header weather-modal-header">
+          <div class="weather-modal-title-wrap">
+            <h2 id="hourly-weather-title" class="weather-modal-title">⏰ 逐時天氣</h2>
+            <span id="hourly-weather-sub" class="weather-updated-label"></span>
+          </div>
+          <div class="weather-header-actions">
+            <button id="btn-hourly-open-7day" type="button" class="pill-btn" title="開啟 7 日預報與 PM2.5 詳情">🌤️ 7 日預報</button>
+            <button id="btn-close-hourly-weather" type="button" class="icon-btn" title="關閉 (Esc)" aria-label="關閉逐時天氣">✕</button>
+          </div>
+        </div>
+        <div id="day-hourly-weather" class="day-hourly-weather" aria-label="當日逐時氣溫與降雨機率"></div>
+      </div>
+    </dialog>
+
     <!-- 即時氣象、PM2.5 與未來 7 天預報視窗 -->
     <dialog id="weather-modal" class="cal-dialog weather-modal-dialog" closedby="any" aria-labelledby="weather-modal-title">
       <div class="search-modal-panel weather-modal-panel">

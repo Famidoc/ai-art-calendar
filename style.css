@@ -2452,19 +2452,44 @@ dialog.cal-dialog.memo-lightbox-dialog[open]:where(:not([data-closing]))::backdr
   .back-btn,
   #btn-day-to-week,
   .holiday-override-btn {
-    padding: 2px 5px;
-    font-size: 0.65rem;
+    padding: 3px 6px;
+    font-size: 0.66rem;
+    white-space: nowrap;
   }
+  .back-btn { order: 1; }
+  #btn-day-to-week { order: 1; }
+  #btn-toggle-day-holiday { order: 1; margin-left: auto; }
   .day-holiday-badges {
-    gap: 3px;
+    order: 2;
+    width: 100%;
+    gap: 4px;
     flex-wrap: wrap;
+    align-items: center;
   }
   .lunar-badge,
   .holiday-badge,
   .solar-badge,
-  .day-weather-badge {
-    font-size: 0.63rem;
-    padding: 2px 5px;
+  .day-weather-badge,
+  .day-hourly-pill {
+    font-size: 0.62rem;
+    padding: 2px 6px;
+    white-space: nowrap;
+  }
+  /* 手機版行程列：有時段天氣小標籤時，時間與天氣放第一行，行程標題獨佔第二行，避免文字被擠成兩行 */
+  #day-schedule-list .list-item-left.sched-editable:has(.sched-weather-chip) {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    column-gap: 6px;
+  }
+  #day-schedule-list .list-item-left.sched-editable:has(.sched-weather-chip) .item-text {
+    flex: 1 1 100%;
+    order: 3;
+  }
+  #day-schedule-list .list-item:has(.sched-weather-chip) {
+    align-items: flex-start;
+  }
+  #day-schedule-list .list-item:has(.sched-weather-chip) .item-actions {
+    padding-top: 1px;
   }
 
   /* 週曆「本週重點備忘」滿版顯示不裁切 */

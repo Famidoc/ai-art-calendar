@@ -4545,8 +4545,42 @@ function appendDayHourlyPill(badgesEl, dateStr) {
   badgesEl.appendChild(btn);
 }
 
+function ensureHourlyWeatherModal() {
+  let modal = document.getElementById('hourly-weather-modal');
+  if (modal) return modal;
+  modal = document.createElement('dialog');
+  modal.id = 'hourly-weather-modal';
+  modal.className = 'cal-dialog hourly-weather-dialog';
+  modal.setAttribute('closedby', 'any');
+  modal.setAttribute('aria-labelledby', 'hourly-weather-title');
+  modal.innerHTML = `
+    <div class="search-modal-panel hourly-weather-panel">
+      <div class="search-modal-header weather-modal-header">
+        <div class="weather-modal-title-wrap">
+          <h2 id="hourly-weather-title" class="weather-modal-title">⏰ 逐時天氣</h2>
+          <span id="hourly-weather-sub" class="weather-updated-label"></span>
+        </div>
+        <div class="weather-header-actions">
+          <button id="btn-hourly-open-7day" type="button" class="pill-btn" title="開啟 7 日預報與 PM2.5 詳情">🌤️ 7 日預報</button>
+          <button id="btn-close-hourly-weather" type="button" class="icon-btn" title="關閉 (Esc)" aria-label="關閉逐時天氣">✕</button>
+        </div>
+      </div>
+      <div id="day-hourly-weather" class="day-hourly-weather" aria-label="當日逐時氣溫與降雨機率"></div>
+    </div>`;
+  document.body.appendChild(modal);
+  modal.querySelector('#btn-close-hourly-weather')?.addEventListener('click', () => closeDialog(modal));
+  modal.querySelector('#btn-hourly-open-7day')?.addEventListener('click', async () => {
+    await closeDialog(modal);
+    openWeatherModal();
+  });
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) closeDialog(modal);
+  });
+  return modal;
+}
+
 function openHourlyWeatherModal(dateStr = state.currentDateStr) {
-  const modal = document.getElementById('hourly-weather-modal');
+  const modal = ensureHourlyWeatherModal();
   if (!modal) return;
   modal.dataset.date = dateStr;
   renderDayHourlyWeather(dateStr);
