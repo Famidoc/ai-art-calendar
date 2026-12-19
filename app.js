@@ -1962,6 +1962,7 @@ function renderDayView() {
     badgesEl.innerHTML += `<span class="solar-badge">🌿 ${escapeHtml(meta.solarName)}</span>`;
   }
   appendDayWeatherBadge(badgesEl, meta.dateStr);
+  appendDayHourlyPill(badgesEl, meta.dateStr);
 
   // 更新「自訂休假紅字 / 補班日」切換按鈕狀態
   const toggleHolBtn = document.getElementById('btn-toggle-day-holiday');
@@ -2040,7 +2041,6 @@ function renderDayView() {
     });
   }
   decorateScheduleWeatherChips(meta.dateStr);
-  renderDayHourlyWeather(meta.dateStr);
 
   // 2. 渲染待辦事項 (To-Dos - 支援拖曳排序、一鍵順延與過期未完成提醒)
   const nowDt = new Date();
@@ -4421,10 +4421,12 @@ function appendDayWeatherBadge(badgesEl, dateStr) {
 
 function refreshVisibleWeatherBadges() {
   if (state.currentView === 'day') {
-    appendDayWeatherBadge(document.getElementById('day-holiday-badges'), state.currentDateStr);
-    renderDayHourlyWeather(state.currentDateStr);
+    const badges = document.getElementById('day-holiday-badges');
+    appendDayWeatherBadge(badges, state.currentDateStr);
+    appendDayHourlyPill(badges, state.currentDateStr);
     decorateScheduleWeatherChips(state.currentDateStr);
   }
+  renderHourlyModalIfOpen();
   if (state.currentView === 'week') {
     document.querySelectorAll('.week-day-col-header[data-date]').forEach((header) => {
       const wSpan = header.querySelector('.week-day-weather');
@@ -4498,22 +4500,62 @@ function renderDayHourlyWeather(dateStr) {
       </div>`;
   }).join('');
 
-  wrap.innerHTML = `
-    <div class="hw-head">
-      <span class="hw-title">⏰ 逐時天氣</span>
-      <span class="hw-sub">📍 ${escapeHtml(weatherState.location?.name || '當地')} · ${tMin}°~${tMax}° · 最高降雨 ${maxPop}%</span>
-    </div>
-    <div class="hw-scroller" tabindex="0">${cells}</div>
-  `;
+  // 燈窗內以「上午 00~11 時 / 下午 12~23 時」兩列呈現，不需橫向捲動
+  wrap.innerHTML = `<div class="hw-grid">${cells}</div>`;
   wrap.classList.remove('hidden');
 
-  // 自動捲動：今天捲到目前時段，其他日期捲到早上 6 點
-  const scroller = wrap.querySelector('.hw-scroller');
-  const focusHour = isToday ? Math.max(0, nowHour - 1) : 6;
-  const target = scroller.querySelector(`.hw-cell[data-hour="${focusHour}"]`);
-  if (target) {
-    requestAnimationFrame(() => { scroller.scrollLeft = target.offsetLeft - scroller.offsetLeft; });
+  const titleEl = document.getElementById('hourly-weather-title');
+  const subEl = document.getElementById('hourly-weather-sub');
+  if (titleEl) {
+    const d = parseDateStr(dateStr);
+    const dow = ['日', '一', '二', '三', '四', '五', '六'][d.getDay()];
+    titleEl.textContent = `⏰ ${d.getMonth() + 1}/${d.getDate()} (週${dow}) 逐時天氣`;
   }
+  if (subEl) {
+    subEl.textContent = `📍 ${weatherState.location?.name || '當地'} · ${tMin}°~${tMax}°C · 最高降雨 ${maxPop}%`;
+  }
+}
+
+// 依逐時預報產生膠囊上的降雨提示：今天從現在起算，其他日從 06 時起算
+function getHourlyRainHint(dateStr) {
+  const hours = weatherState.hourlyByDate.get(dateStr);
+  if (!hours || !hours.length) return '';
+  const { todayStr, hour: nowHour } = getCurrentLocalHourInfo();
+  const isToday = dateStr === todayStr;
+  const fromHour = isToday ? nowHour : 6;
+  const hit = hours.find(h => Number(h.time.slice(11, 13)) >= fromHour && (h.pop ?? 0) >= 50);
+  if (!hit) return '';
+  const hh = Number(hit.time.slice(11, 13));
+  if (isToday && hh === nowHour) return `☔ 現在 ${hit.pop}%`;
+  return `☔ ${hh}時起 ${hit.pop}%`;
+}
+
+function appendDayHourlyPill(badgesEl, dateStr) {
+  if (!badgesEl) return;
+  badgesEl.querySelectorAll('.day-hourly-pill').forEach(el => el.remove());
+  const hours = weatherState.hourlyByDate.get(dateStr);
+  if (!hours || !hours.length) return;
+  const hint = getHourlyRainHint(dateStr);
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = `day-hourly-pill ${hint ? 'has-rain' : ''}`;
+  btn.textContent = hint ? `⏰ 逐時 · ${hint}` : '⏰ 逐時';
+  btn.title = '點擊查看當日 0~23 時逐時氣溫與降雨機率';
+  btn.addEventListener('click', () => openHourlyWeatherModal(dateStr));
+  badgesEl.appendChild(btn);
+}
+
+function openHourlyWeatherModal(dateStr = state.currentDateStr) {
+  const modal = document.getElementById('hourly-weather-modal');
+  if (!modal) return;
+  modal.dataset.date = dateStr;
+  renderDayHourlyWeather(dateStr);
+  openDialog(modal);
+}
+
+function renderHourlyModalIfOpen() {
+  const modal = document.getElementById('hourly-weather-modal');
+  if (modal?.open && modal.dataset.date) renderDayHourlyWeather(modal.dataset.date);
 }
 
 function getScheduleWeatherSummary(dateStr, startTime, endTime) {
@@ -4819,6 +4861,13 @@ function initWeatherWidget() {
   }
 
   document.getElementById('weather-capsule')?.addEventListener('click', openWeatherModal);
+  document.getElementById('btn-close-hourly-weather')?.addEventListener('click', () => {
+    closeDialog(document.getElementById('hourly-weather-modal'));
+  });
+  document.getElementById('btn-hourly-open-7day')?.addEventListener('click', async () => {
+    await closeDialog(document.getElementById('hourly-weather-modal'));
+    openWeatherModal();
+  });
   document.getElementById('btn-close-weather')?.addEventListener('click', () => {
     closeDialog(document.getElementById('weather-modal'));
   });
