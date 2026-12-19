@@ -2009,6 +2009,8 @@ function renderDayView() {
       const li = document.createElement('li');
       const isEditing = state.editingScheduleId === item.id;
       li.className = `list-item pill-${item.color || 'sky'} ${isEditing ? 'is-editing' : ''}`;
+      li.dataset.time = item.time || '';
+      li.dataset.endTime = item.endTime || '';
       const timeBadgeText = formatScheduleTimeLabel(item, '全天');
       li.innerHTML = `
         <div class="list-item-left sched-editable" title="點擊可修改此行程的開始/結束時間或內容">
@@ -2037,6 +2039,8 @@ function renderDayView() {
       schedList.appendChild(li);
     });
   }
+  decorateScheduleWeatherChips(meta.dateStr);
+  renderDayHourlyWeather(meta.dateStr);
 
   // 2. 渲染待辦事項 (To-Dos - 支援拖曳排序、一鍵順延與過期未完成提醒)
   const nowDt = new Date();
@@ -4076,6 +4080,8 @@ const weatherState = {
   air: null,
   daily: [],
   dailyByDate: new Map(),
+  hourly: [],
+  hourlyByDate: new Map(),
   fetchedAt: 0,
   loading: false,
   error: ''
@@ -4175,6 +4181,19 @@ function rebuildWeatherDailyMap(dailyList) {
   weatherState.dailyByDate = map;
 }
 
+function rebuildWeatherHourlyMap(hourlyList) {
+  const map = new Map();
+  if (Array.isArray(hourlyList)) {
+    hourlyList.forEach((h) => {
+      if (!h?.time) return;
+      const dateStr = h.time.slice(0, 10);
+      if (!map.has(dateStr)) map.set(dateStr, []);
+      map.get(dateStr).push(h);
+    });
+  }
+  weatherState.hourlyByDate = map;
+}
+
 function saveWeatherCache() {
   try {
     localStorage.setItem(WEATHER_CACHE_STORAGE_KEY, JSON.stringify({
@@ -4182,6 +4201,7 @@ function saveWeatherCache() {
       current: weatherState.current,
       air: weatherState.air,
       daily: weatherState.daily,
+      hourly: weatherState.hourly,
       fetchedAt: weatherState.fetchedAt
     }));
   } catch (_) {}
@@ -4197,8 +4217,10 @@ function loadWeatherCache() {
     weatherState.current = cached.current;
     weatherState.air = cached.air || null;
     weatherState.daily = Array.isArray(cached.daily) ? cached.daily : [];
+    weatherState.hourly = Array.isArray(cached.hourly) ? cached.hourly : [];
     weatherState.fetchedAt = Number(cached.fetchedAt) || 0;
     rebuildWeatherDailyMap(weatherState.daily);
+    rebuildWeatherHourlyMap(weatherState.hourly);
     return true;
   } catch (_) {
     return false;
@@ -4290,6 +4312,7 @@ async function fetchOpenMeteoBundle(lat, lon) {
     `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}` +
     `&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day` +
     `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max` +
+    `&hourly=temperature_2m,precipitation_probability,weather_code,is_day` +
     `&timezone=auto&forecast_days=7`;
   const airUrl =
     `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}` +
@@ -4316,6 +4339,17 @@ async function fetchOpenMeteoBundle(lat, lon) {
     precipProb: d.precipitation_probability_max?.[idx] !== undefined ? Math.round(Number(d.precipitation_probability_max[idx])) : null
   }));
 
+  const hr = f.hourly || {};
+  const hTimes = Array.isArray(hr.time) ? hr.time : [];
+  const numOrNull = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? null : Math.round(Number(v)));
+  const hourly = hTimes.map((time, idx) => ({
+    time, // 'YYYY-MM-DDTHH:00' (當地時區)
+    temp: numOrNull(hr.temperature_2m?.[idx]),
+    pop: numOrNull(hr.precipitation_probability?.[idx]),
+    code: Number(hr.weather_code?.[idx] ?? 2),
+    isDay: Number(hr.is_day?.[idx] ?? 1)
+  }));
+
   let air = { pm25: null, usAqi: null };
   if (airRes.status === 'fulfilled' && airRes.value?.current) {
     const ac = airRes.value.current;
@@ -4335,7 +4369,8 @@ async function fetchOpenMeteoBundle(lat, lon) {
       isDay: Number(cur.is_day ?? 1)
     },
     air,
-    daily
+    daily,
+    hourly
   };
 }
 
@@ -4387,6 +4422,8 @@ function appendDayWeatherBadge(badgesEl, dateStr) {
 function refreshVisibleWeatherBadges() {
   if (state.currentView === 'day') {
     appendDayWeatherBadge(document.getElementById('day-holiday-badges'), state.currentDateStr);
+    renderDayHourlyWeather(state.currentDateStr);
+    decorateScheduleWeatherChips(state.currentDateStr);
   }
   if (state.currentView === 'week') {
     document.querySelectorAll('.week-day-col-header[data-date]').forEach((header) => {
@@ -4396,6 +4433,129 @@ function refreshVisibleWeatherBadges() {
       }
     });
   }
+}
+
+// ---------------------------------------------------------------------------
+// ⏰ 日曆：當日逐時氣溫 / 降雨機率條 + 行程時段天氣小標籤
+// ---------------------------------------------------------------------------
+function getRainLevelClass(pop) {
+  if (pop === null || pop === undefined) return 'rain-none';
+  if (pop >= 70) return 'rain-high';
+  if (pop >= 40) return 'rain-mid';
+  if (pop >= 10) return 'rain-low';
+  return 'rain-none';
+}
+
+function parseHourFromTimeStr(t) {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(t || '').trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  return h >= 0 && h <= 23 ? h : null;
+}
+
+function getCurrentLocalHourInfo() {
+  const now = new Date();
+  return {
+    todayStr: formatDateStr(now.getFullYear(), now.getMonth() + 1, now.getDate()),
+    hour: now.getHours()
+  };
+}
+
+function renderDayHourlyWeather(dateStr) {
+  const wrap = document.getElementById('day-hourly-weather');
+  if (!wrap) return;
+  const hours = weatherState.hourlyByDate.get(dateStr);
+  if (!hours || !hours.length) {
+    wrap.classList.add('hidden');
+    wrap.replaceChildren();
+    return;
+  }
+
+  const { todayStr, hour: nowHour } = getCurrentLocalHourInfo();
+  const isToday = dateStr === todayStr;
+  const temps = hours.map(h => h.temp).filter(v => v !== null);
+  const tMin = temps.length ? Math.min(...temps) : 0;
+  const tMax = temps.length ? Math.max(...temps) : 0;
+  const tSpan = Math.max(1, tMax - tMin);
+  const maxPop = Math.max(0, ...hours.map(h => h.pop ?? 0));
+
+  const cells = hours.map((h) => {
+    const hh = Number(h.time.slice(11, 13));
+    const w = getWmoWeatherInfo(h.code, h.isDay);
+    const pop = h.pop ?? 0;
+    const isPast = isToday && hh < nowHour;
+    const isNow = isToday && hh === nowHour;
+    // 溫度點高度：以當日最低~最高溫映射至 0~100%
+    const tPct = h.temp !== null ? ((h.temp - tMin) / tSpan) * 100 : 0;
+    return `
+      <div class="hw-cell ${isPast ? 'is-past' : ''} ${isNow ? 'is-now' : ''}" data-hour="${hh}"
+           title="${String(hh).padStart(2, '0')}:00 ${escapeHtml(w.label)}｜${h.temp ?? '--'}°C｜降雨機率 ${h.pop ?? '--'}%">
+        <span class="hw-hour">${isNow ? '現在' : `${String(hh).padStart(2, '0')}時`}</span>
+        <span class="hw-icon">${w.icon}</span>
+        <span class="hw-temp" style="--t-pct:${tPct.toFixed(0)}">${h.temp ?? '--'}°</span>
+        <span class="hw-rain-bar ${getRainLevelClass(h.pop)}" aria-hidden="true"><span style="height:${pop}%"></span></span>
+        <span class="hw-pop ${getRainLevelClass(h.pop)}">💧${h.pop ?? '--'}%</span>
+      </div>`;
+  }).join('');
+
+  wrap.innerHTML = `
+    <div class="hw-head">
+      <span class="hw-title">⏰ 逐時天氣</span>
+      <span class="hw-sub">📍 ${escapeHtml(weatherState.location?.name || '當地')} · ${tMin}°~${tMax}° · 最高降雨 ${maxPop}%</span>
+    </div>
+    <div class="hw-scroller" tabindex="0">${cells}</div>
+  `;
+  wrap.classList.remove('hidden');
+
+  // 自動捲動：今天捲到目前時段，其他日期捲到早上 6 點
+  const scroller = wrap.querySelector('.hw-scroller');
+  const focusHour = isToday ? Math.max(0, nowHour - 1) : 6;
+  const target = scroller.querySelector(`.hw-cell[data-hour="${focusHour}"]`);
+  if (target) {
+    requestAnimationFrame(() => { scroller.scrollLeft = target.offsetLeft - scroller.offsetLeft; });
+  }
+}
+
+function getScheduleWeatherSummary(dateStr, startTime, endTime) {
+  const hours = weatherState.hourlyByDate.get(dateStr);
+  if (!hours || !hours.length) return null;
+  const sh = parseHourFromTimeStr(startTime);
+  if (sh === null) return null;
+  let eh = parseHourFromTimeStr(endTime);
+  if (eh === null || eh < sh) eh = sh;
+  // 結束時間剛好整點（如 12:00）時不納入該小時
+  if (eh > sh && /:00$/.test(String(endTime).trim())) eh -= 1;
+  const slice = hours.filter((h) => {
+    const hh = Number(h.time.slice(11, 13));
+    return hh >= sh && hh <= eh;
+  });
+  if (!slice.length) return null;
+  const temps = slice.map(h => h.temp).filter(v => v !== null);
+  const pops = slice.map(h => h.pop).filter(v => v !== null);
+  // 以降雨機率最高的時段代表天氣圖示
+  const rep = slice.reduce((a, b) => ((b.pop ?? 0) > (a.pop ?? 0) ? b : a), slice[0]);
+  return {
+    icon: getWmoWeatherInfo(rep.code, rep.isDay).icon,
+    label: getWmoWeatherInfo(rep.code, rep.isDay).label,
+    tMin: temps.length ? Math.min(...temps) : null,
+    tMax: temps.length ? Math.max(...temps) : null,
+    pop: pops.length ? Math.max(...pops) : null
+  };
+}
+
+function decorateScheduleWeatherChips(dateStr) {
+  document.querySelectorAll('#day-schedule-list > li.list-item').forEach((li) => {
+    li.querySelectorAll('.sched-weather-chip').forEach(el => el.remove());
+    const sum = getScheduleWeatherSummary(dateStr, li.dataset.time, li.dataset.endTime);
+    if (!sum) return;
+    const chip = document.createElement('span');
+    chip.className = `sched-weather-chip ${getRainLevelClass(sum.pop)}`;
+    const tText = sum.tMin === null ? '--°' : (sum.tMin === sum.tMax ? `${sum.tMin}°` : `${sum.tMin}~${sum.tMax}°`);
+    chip.textContent = `${sum.icon} ${tText}${sum.pop !== null ? ` 💧${sum.pop}%` : ''}`;
+    chip.title = `此時段預報：${sum.label}，氣溫 ${tText}C，降雨機率最高 ${sum.pop ?? '--'}%${sum.pop >= 40 ? '（建議攜帶雨具）' : ''}`;
+    const timeBadge = li.querySelector('.sched-time-badge');
+    if (timeBadge) timeBadge.after(chip);
+  });
 }
 
 function renderWeatherCapsule() {
@@ -4580,8 +4740,10 @@ async function refreshWeatherData({ forceAutoLoc = false, overrideLoc = null } =
     weatherState.current = bundle.current;
     weatherState.air = bundle.air;
     weatherState.daily = bundle.daily;
+    weatherState.hourly = bundle.hourly || [];
     weatherState.fetchedAt = Date.now();
     rebuildWeatherDailyMap(weatherState.daily);
+    rebuildWeatherHourlyMap(weatherState.hourly);
     saveWeatherCache();
   } catch (err) {
     weatherState.error = err?.message || '更新失敗，顯示快取資料';

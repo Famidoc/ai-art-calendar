@@ -1206,6 +1206,147 @@ input[type="range"] {
   font-size: 0.73rem;
 }
 
+/* ⏰ 日曆：當日逐時氣溫與降雨機率條 */
+.day-hourly-weather {
+  flex-shrink: 0;
+  margin: 10px 16px 0;
+  padding: 8px 10px 6px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  color: var(--text-main);
+}
+
+.day-hourly-weather.hidden {
+  display: none;
+}
+
+.hw-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 4px;
+  font-size: 0.78rem;
+}
+
+.hw-title {
+  font-weight: 700;
+  color: #bae6fd;
+}
+
+.hw-sub {
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+}
+
+.hw-scroller {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  scroll-behavior: smooth;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+}
+
+.hw-cell {
+  flex: 0 0 52px;
+  display: grid;
+  grid-template-rows: auto auto 30px 22px auto;
+  justify-items: center;
+  align-items: end;
+  gap: 1px;
+  padding: 4px 2px;
+  border-radius: 8px;
+  font-size: 0.72rem;
+}
+
+.hw-cell.is-past {
+  opacity: 0.42;
+}
+
+.hw-cell.is-now {
+  background: rgba(56, 189, 248, 0.2);
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.6);
+}
+
+.hw-hour {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.hw-cell.is-now .hw-hour {
+  color: #7dd3fc;
+}
+
+.hw-icon {
+  font-size: 1rem;
+  line-height: 1.2;
+}
+
+/* 溫度數字依當日高低溫上下浮動，形成簡易溫度曲線 */
+.hw-temp {
+  font-weight: 700;
+  font-size: 0.8rem;
+  color: #fde68a;
+  align-self: end;
+  transform: translateY(calc((100 - var(--t-pct, 50)) * 0.16px));
+}
+
+.hw-rain-bar {
+  width: 10px;
+  height: 22px;
+  border-radius: 3px;
+  background: rgba(148, 163, 184, 0.18);
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+
+.hw-rain-bar > span {
+  display: block;
+  width: 100%;
+  background: #7dd3fc;
+  border-radius: 3px;
+}
+
+.hw-rain-bar.rain-mid > span { background: #38bdf8; }
+.hw-rain-bar.rain-high > span { background: #3b82f6; }
+
+.hw-pop {
+  font-size: 0.66rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.hw-pop.rain-low { color: #bae6fd; }
+.hw-pop.rain-mid { color: #38bdf8; font-weight: 700; }
+.hw-pop.rain-high { color: #60a5fa; font-weight: 700; }
+
+/* 行程時段天氣小標籤 */
+.sched-weather-chip {
+  flex-shrink: 0;
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  color: #475569;
+  white-space: nowrap;
+}
+
+.sched-weather-chip.rain-mid {
+  background: #e0f2fe;
+  border-color: #7dd3fc;
+  color: #0369a1;
+}
+
+.sched-weather-chip.rain-high {
+  background: #dbeafe;
+  border-color: #60a5fa;
+  color: #1d4ed8;
+}
+
 .day-quick-weekbar {
   display: flex;
   gap: 4px;
